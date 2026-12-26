@@ -3,7 +3,8 @@ package dev.axiomatlas;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -18,10 +19,19 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/admin/**").authenticated()
-                .anyRequest().permitAll())
-            .formLogin(login -> login.loginPage("/login").defaultSuccessUrl("/admin", false).permitAll())
-            .logout(Customizer.withDefaults())
+                .requestMatchers("/api/auth/csrf", "/api/auth/me").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/**", "/api/projects").permitAll()
+                .requestMatchers("/api/admin/**").authenticated()
+                .anyRequest().denyAll())
+            .formLogin(login -> login
+                .loginProcessingUrl("/api/auth/login")
+                .successHandler((request, response, authentication) -> response.setStatus(HttpStatus.NO_CONTENT.value()))
+                .failureHandler((request, response, exception) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((request, response, exception) -> response.sendError(HttpStatus.UNAUTHORIZED.value()))
+                .accessDeniedHandler((request, response, exception) -> response.sendError(HttpStatus.FORBIDDEN.value())))
+            .logout(logout -> logout.logoutUrl("/api/auth/logout")
+                .logoutSuccessHandler((request, response, authentication) -> response.setStatus(HttpStatus.NO_CONTENT.value())))
             .build();
     }
 

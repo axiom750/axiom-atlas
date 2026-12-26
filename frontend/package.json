@@ -1,0 +1,9 @@
+{
+  "name": "axiom-atlas-frontend",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev-server.mjs"
+  }
+}
