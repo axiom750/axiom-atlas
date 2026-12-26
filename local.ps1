@@ -2,7 +2,11 @@ param([switch]$Frontend)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 if ($Frontend) {
-    node frontend/dev-server.mjs
+    if (-not (Test-Path 'frontend/node_modules/.bin/vite.cmd')) {
+        npm.cmd --prefix frontend ci
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    npm.cmd --prefix frontend run dev
     exit $LASTEXITCODE
 }
 if (!(Test-Path .env)) {throw 'Create .env with ADMIN_USERNAME and ADMIN_PASSWORD first.'}

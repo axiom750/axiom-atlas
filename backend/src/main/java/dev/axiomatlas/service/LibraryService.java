@@ -105,6 +105,8 @@ public class LibraryService {
             for (var block : blocks) {
                 if (block.type().equals("divider")) continue;
                 String value=Objects.toString(d.content().get(block.id()), "");
+                if (block.settings() != null && Boolean.TRUE.equals(block.settings().required()) && value.isBlank())
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Required block is empty");
                 size+=value.length();
                 if (size>200000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page is too long");
                 if (!value.isBlank()) parts.add(block.label()+"\n"+value);

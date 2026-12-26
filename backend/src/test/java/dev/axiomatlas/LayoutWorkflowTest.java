@@ -25,7 +25,7 @@ class LayoutWorkflowTest {
         String draft="""
             {"name":"Command reference","section":"directory","blocks":[
               {"id":"intro","type":"heading","label":"Section"},
-              {"id":"command","type":"code","label":"Command"}]}
+              {"id":"command","type":"code","label":"Command","settings":{"span":"half","required":true,"language":"bash","initial":"ls"}}]}
             """;
         String created=mvc.perform(post("/api/layouts").with(user("admin").roles("ADMIN")).with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content(draft))
@@ -40,6 +40,9 @@ class LayoutWorkflowTest {
             .contentType(MediaType.APPLICATION_JSON).content(page)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/layouts/"+layoutId+"/publish").with(user("admin").roles("ADMIN")).with(csrf()))
             .andExpect(status().isOk()).andExpect(jsonPath("$.published_json").isNotEmpty());
+        mvc.perform(post("/api/library").with(user("admin").roles("ADMIN")).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(page.replace("docker ps --all", "")))
+            .andExpect(status().isBadRequest());
         String entry=mvc.perform(post("/api/library").with(user("admin").roles("ADMIN")).with(csrf())
             .contentType(MediaType.APPLICATION_JSON).content(page))
             .andExpect(status().isOk()).andExpect(jsonPath("$.published").value(true))
@@ -47,6 +50,8 @@ class LayoutWorkflowTest {
         JsonNode saved=json.readTree(entry);
         String entryId=saved.get("id").asText();
         String snapshot=saved.get("layout_json").asText();
+        org.junit.jupiter.api.Assertions.assertEquals("half",
+            json.readTree(snapshot).get(1).get("settings").get("span").asText());
         mvc.perform(get("/api/learn/"+entryId)).andExpect(status().isOk())
             .andExpect(jsonPath("$.content_type").value("LAYOUT"))
             .andExpect(jsonPath("$.rendered_html").doesNotExist())

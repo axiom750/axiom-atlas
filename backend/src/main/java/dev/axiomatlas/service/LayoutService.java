@@ -57,7 +57,11 @@ public class LayoutService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid layout");
         }
         Set<String> ids = new HashSet<>();
+        long total = 0;
         for (Block block : draft.blocks()) {
+            if (block != null && block.settings() != null && block.settings().initial() != null)
+                total += block.settings().initial().length();
+            if (total > 200000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Defaults too long");
             if (block == null || block.id() == null || !block.id().matches("[A-Za-z0-9-]{1,64}")
                     || !ids.add(block.id()) || block.type() == null || !TYPES.contains(block.type())
                     || block.label() == null || block.label().isBlank() || block.label().length() > 80) {

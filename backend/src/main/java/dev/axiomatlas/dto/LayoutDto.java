@@ -1,10 +1,25 @@
 package dev.axiomatlas.dto;
 
 import java.util.List;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public final class LayoutDto {
     private LayoutDto() {}
 
-    public record Block(String id, String type, String label) {}
-    public record LayoutDraft(String name, String section, List<Block> blocks) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Block(String id, String type, String label, @Valid Settings settings) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Settings(
+        @Pattern(regexp = "hero|metadata|split|definition|notes|recall|terminal|command|info|warning|practice") String variant,
+        @Pattern(regexp = "full|half") String span,
+        @Size(max = 300) String placeholder,
+        @Size(max = 200000) String initial,
+        Boolean required,
+        @Size(max = 40) String language
+    ) {}
+    public record LayoutDraft(String name, String section, List<@Valid Block> blocks) {}
 }
