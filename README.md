@@ -1,33 +1,23 @@
 # AxiomAtlas
 
-A personal home for projects, public writing, and private notes. This is one repository with two independent applications:
+A study library with editable Directory lessons, Digest notes and Cheatsheets. Visitors can read and search published Directory lessons. New lessons default to public. Choose Private in the editor to restrict a lesson. Digest and Cheatsheets are owner-only. Sign in with Admin to manage entries and search all sections with Ctrl+K, filter by topic, bookmark entries and copy code. The editor supports ## headings and fenced code blocks. Save changes explicitly.
 
-- `frontend/` — plain HTML, CSS, and JavaScript; no frontend framework or package dependencies
-- `backend/` — Java 21 and Spring Boot JSON API, with PostgreSQL and Flyway
+## Reusable page layouts
 
-## Run locally
+Sign in as Admin, open Directory, Digest or Cheatsheets, then choose **Manage layouts**. Start from a Study guide, Command reference, Working notes or Blank layout. Add, rename, reorder or remove heading, text, code, callout, checklist and divider blocks. Save a draft to keep working on it; choose **Publish layout** to make that version available for new pages.
 
-Install Java 21, Docker Desktop, and Node.js 20 or newer. Then:
+Choose **New lesson**, **New note** or **New sheet** and select a published layout. Write into its blocks, preview the result and save. Reopen any page with **Edit** to change its content. Existing pages keep a snapshot of their layout when the reusable layout changes. Layouts are admin-only; a page's Public or Private setting controls who can read its content. Directory pages default to Public, while Digest and Cheatsheets remain Private.
 
-1. Copy `.env.example` to `.env` and set strong, unique passwords. Never commit `.env`.
-2. Load the variables into PowerShell:
+## Local Windows setup
 
-   ```powershell
-   Get-Content .env | Where-Object { $_ -match '^[^#=]+=' } | ForEach-Object {
-     $key, $value = $_ -split '=', 2
-     [Environment]::SetEnvironmentVariable($key, $value, 'Process')
-   }
-   ```
+Use PowerShell with Java 21 and Node.js. Set JAVA_HOME to your JDK directory if Java is off PATH. Create a root .env from .env.example if needed. Set ADMIN_USERNAME and a unique ADMIN_PASSWORD. Keep existing credentials when restarting.
 
-3. Start PostgreSQL from the repository root: `docker compose up -d db`.
-4. Start the API: `cd backend` then `./gradlew.bat bootRun` on Windows or `./gradlew bootRun` on macOS/Linux.
-5. In a second terminal, start the frontend: `cd frontend` then `node dev-server.mjs`.
-6. Open `http://localhost:5173`. The development server forwards `/api` to Spring Boot on port 8080.
+1. From this folder run .\local.ps1 in one terminal.
+2. Run .\local.ps1 -Frontend in a second terminal.
+3. Open http://127.0.0.1:5173. Use Admin to sign in.
 
-The owner dashboard is at `/admin`. It creates, edits, and deletes posts and projects. New posts default to **private**. Public API routes query only public posts; the authenticated owner routes can access both. Post text is inserted into the page as text, not executable HTML.
+The local profile binds to loopback and saves H2 data in backend/.atlas. The script generates ATLAS_LOCAL_PASSWORD on first use. Preserve it in .env. Stop the API before backing up the local database and keep backups and credentials private. Local content requires a separate data migration before moving to PostgreSQL.
 
-## Deploy
+## Design
 
-Serve the files in `frontend/` as a static site and route `/api/*` to the Java backend through the **same site origin**. Configure a fallback to `index.html` for frontend routes such as `/posts/example`. Run the Java backend as a separate service and supply `DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD` as secrets. Use HTTPS and schedule PostgreSQL backups.
-
-The frontend development server is for local use only. It is not a production web server.
+The frontend calls /api/library through the local proxy. Spring Security requires owner access, a session cookie and CSRF protection for changes. Flyway adds the library and imports older posts once. Starter lessons are inserted once. Edit them in the app. Search uses case-insensitive matching on each word across topic, title, tags and body. The default database configuration outside the local profile targets PostgreSQL.

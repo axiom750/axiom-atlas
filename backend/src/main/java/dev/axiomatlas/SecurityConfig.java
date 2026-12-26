@@ -3,7 +3,7 @@ package dev.axiomatlas;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
@@ -19,8 +19,11 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
             .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/auth/csrf", "/api/auth/me").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/**", "/api/projects").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/learn", "/api/learn/*").permitAll()
+                .requestMatchers("/api/layouts", "/api/layouts/**").hasRole("ADMIN")
+                .requestMatchers("/api/library", "/api/library/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/**").authenticated()
                 .anyRequest().denyAll())
             .formLogin(login -> login

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,6 +48,7 @@ public class AdminApiController {
         return savePost(posts.findById(id).orElseThrow(() -> notFound()), input);
     }
 
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping("/posts/{id}")
     void deletePost(@PathVariable Long id) {
         if (!posts.existsById(id)) throw notFound();
@@ -71,6 +73,7 @@ public class AdminApiController {
         return saveProject(projects.findById(id).orElseThrow(() -> notFound()), input);
     }
 
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping("/projects/{id}")
     void deleteProject(@PathVariable Long id) {
         if (!projects.existsById(id)) throw notFound();
