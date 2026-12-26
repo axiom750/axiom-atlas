@@ -1,5 +1,6 @@
-package dev.axiomatlas;
+package dev.axiomatlas.repository;
 
+import dev.axiomatlas.entity.Project;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;

@@ -45,14 +45,22 @@ async function api(path,method='GET',data){
   if(!res.ok)throw Error(res.status===401?'Check your username and password.':res.status===404?'This lesson is private or no longer available.':'Request failed ('+res.status+'). Try again.')
   return res.status===204?null:res.json()
 }
-function render(text){
-  let n=0
-  return text.split(/^```[^\n]*$/gm).map((part,i)=>i%2?
-    '<div class="code"><div><span>›_ &nbsp; Code</span><button type="button" data-action="copy">'+icon('copy')+' Copy</button></div><pre><code>'+esc(part.trim())+'</code></pre></div>':
-    part.trim().split(/\n+/).filter(Boolean).map(line=>{
-      if(/^#{1,3} /.test(line))return '<h2 id="h'+(++n)+'">'+esc(line.replace(/^#+ /,''))+'</h2>'
-      return '<p>'+esc(line).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>')+'</p>'
-    }).join('')).join('')
+function showMarkdown(container,html,reader=false){
+  // Only the server's sanitized rendered_html belongs here, never the raw body.
+  container.innerHTML=html
+  container.querySelectorAll('table').forEach(table=>{
+    const scroll=document.createElement('div')
+    scroll.className='table-scroll'
+    table.replaceWith(scroll)
+    scroll.append(table)
+  })
+  container.querySelectorAll('pre').forEach(pre=>{
+    const wrapper=document.createElement('div')
+    wrapper.className='code'
+    wrapper.innerHTML='<div><span>Code</span>'+(reader?button('copy',icon('copy')+' Copy'):'')+'</div>'
+    pre.replaceWith(wrapper)
+    wrapper.append(pre)
+  })
 }
 function renderBlocks(blocks,content){
   let heading=0
@@ -139,10 +147,20 @@ async function refresh(){
    <div class="actions">${button('link',icon('link')+'<span>Copy link</span>') }${owner?button('mark',icon('bookmark'),x.bookmarked?'active':'')+button('edit',icon('edit')+' Edit','soft'):''}</div></div>
    <article><h1>${esc(x.title)}</h1>
    <div class="meta">${icon('clock')} ${Math.ceil(x.body.split(/\s+/).length/200)} min read <span>·</span> ${x.published?'Public lesson':icon('lock')+' Private'} ${x.tags?' · '+esc(x.tags):''}</div>
-   <div class="body" id="overview">${x.layout_json?renderBlocks(JSON.parse(x.layout_json),JSON.parse(x.content_json||'{}')):render(x.body)}</div>
+   <div class="body" id="overview">${x.layout_json?renderBlocks(JSON.parse(x.layout_json),JSON.parse(x.content_json||'{}')):''}</div>
    <div class="pager">${prev?button('prev','← '+esc(prev.title)):''}${next?button('next',esc(next.title)+' →'):''}</div></article>`
+  if(!x.layout_json){
+    const overview=$('#overview')
+    if(typeof x.rendered_html==='string')showMarkdown(overview,x.rendered_html,true)
+    else {
+      // Keep the raw source readable during a backend rollout.
+      overview.style.whiteSpace='pre-wrap'
+      overview.textContent=x.body
+    }
+  }
   if(x.id==='doc-0'&&x.title==='Reading commit history')$('#overview h2')?.insertAdjacentHTML('beforebegin',graph())
-  const heads=[...root.querySelectorAll('article h2')]
+  const heads=[...root.querySelectorAll('#overview :is(h1,h2,h3,h4,h5,h6)')]
+  heads.forEach((h,i)=>h.id='h'+(i+1))
   $('.rail').innerHTML=`<small>On this page</small><a href="#overview">Overview</a>${heads.map(h=>`<a href="#${h.id}">${esc(h.textContent)}</a>`).join('')}
   <hr>${button('focus',icon('focus')+' Focus mode')}${button('size','Aa &nbsp; Text size')}
   ${owner&&x.section==='directory'?button('privacy',x.published?'Make private':'Publish lesson','soft'):''}`
@@ -180,6 +198,7 @@ function editor(x={section,published:section==='directory',topic:filter}){
  <datalist id="topics">${[...new Set(results.map(y=>y.topic))].map(t=>'<option>'+esc(t)+'</option>').join('')}</datalist>
  <label>Tags<input name="tags" maxlength="300"></label></div>
  <div class="line">${button('heading','Heading')+button('code','Code block')+button('preview','Preview','soft')}</div>
+ <small>Markdown · Use # for headings, - for lists and [text](https://example.com) for links.</small>
  <textarea aria-label="Entry content" name="body" rows="10" maxlength="200000" required></textarea><div hidden class="body"></div>
  <div class="line">${x.section==='directory'?`<select name="visibility" aria-label="Visibility"><option value="yes">Public · Everyone</option><option value="no" ${!x.published?'selected':''}>Private · Only me</option></select>`:'Private · Only me'}
  ${x.id?button('delete','Delete','danger'):''}<button class="primary">Save changes</button></div>`)
@@ -194,10 +213,21 @@ function editor(x={section,published:section==='directory',topic:filter}){
     try{await api(path,'DELETE');d.close();go(x.section)}catch(e){fail(e)}
    }
    if(a==='preview'){
+     const preview=d.querySelector('.body'), toggle=e.target
+     if(!area.hidden){
+       const body=area.value
+       if(!body.trim()){area.focus();return}
+       toggle.disabled=true
+       try{
+         const result=await api('/library/preview','POST',{body})
+         if(body!==area.value||!d.open)return
+         showMarkdown(preview,result.rendered_html)
+       }catch(error){fail(error);return}
+       finally{toggle.disabled=false}
+     }
      area.hidden=!area.hidden
-     d.querySelector('.body').hidden=!area.hidden
-     d.querySelector('.body').innerHTML=render(area.value)
-     e.target.textContent=area.hidden?'Write':'Preview'
+     preview.hidden=!area.hidden
+     toggle.textContent=area.hidden?'Write':'Preview'
    }
    if(a==='heading'||a==='code'){
      if(area.hidden)d.querySelector('[data-action=preview]').click()
@@ -293,9 +323,9 @@ async function newEntry(){
  try{
   const layouts=(await api('/layouts')).filter(x=>x.section===section&&x.published_json)
   const d=modal(`<div class="line"><h2>New ${({directory:'lesson',digest:'note',cheatsheets:'sheet'})[section]}</h2>${button('cancel','×')}</div>
-    <p class="modal-intro">Start with a published layout, or write a plain page.</p>
+    <p class="modal-intro">Start with a published layout, or write in Markdown.</p>
     <div class="layout-catalog">${layouts.map(x=>`<button type="button" data-use-layout="${esc(x.id)}"><span><strong>${esc(x.name)}</strong><em>${JSON.parse(x.published_json).map(b=>layoutTypes[b.type]).join(' · ')}</em></span><span>Use layout →</span></button>`).join('')||'<p>No published layouts in this section yet.</p>'}</div>
-    <div class="line">${button('entry-blank','Blank page','soft')}${button('entry-manage','Manage layouts','primary')}</div>`)
+    <div class="line">${button('entry-blank','Markdown page','soft')}${button('entry-manage','Manage layouts','primary')}</div>`)
   d.onclick=e=>{
    const b=e.target.closest('button');if(!b)return
    if(b.dataset.useLayout){const x=layouts.find(y=>y.id===b.dataset.useLayout);d.close();layoutEntryEditor(null,x)}
@@ -381,7 +411,8 @@ document.addEventListener('keydown',e=>{
 })
 window.onpopstate=route
 function trackHeading(){
- const heads=[...root.querySelectorAll('article h2')]
+ const heads=[...root.querySelectorAll('#overview :is(h1,h2,h3,h4,h5,h6)')]
+  heads.forEach((h,i)=>h.id='h'+(i+1))
  const visible=heads.filter(h=>h.getBoundingClientRect().top<185).at(-1)
  root.querySelectorAll('.rail a').forEach(a=>a.classList.toggle('here',a.hash==='#'+(visible?.id||'overview')))
 }

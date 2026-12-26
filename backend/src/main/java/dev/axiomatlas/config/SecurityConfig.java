@@ -1,4 +1,4 @@
-package dev.axiomatlas;
+package dev.axiomatlas.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,7 +24,7 @@ public class SecurityConfig {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/learn", "/api/learn/*").permitAll()
                 .requestMatchers("/api/layouts", "/api/layouts/**").hasRole("ADMIN")
                 .requestMatchers("/api/library", "/api/library/**").hasRole("ADMIN")
-                .requestMatchers("/api/admin/**").authenticated()
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().denyAll())
             .formLogin(login -> login
                 .loginProcessingUrl("/api/auth/login")

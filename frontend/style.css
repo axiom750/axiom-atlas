@@ -330,3 +330,10 @@ dialog form>.line:last-of-type{gap:10px;flex-wrap:wrap}
   .page-dialog .fields{grid-template-columns:1fr}
   .builder-footer>span:last-child{width:100%;justify-content:flex-end}
 }
+
+.body .table-scroll { overflow-x:auto; margin:1em 0 }
+.body table { border-collapse:collapse; width:100%; text-align:left }
+.body th,.body td { border:1px solid #dce0eb; padding:.45em .75em }
+.body th { background:#f3f4fa }
+.body :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top:inherit; overflow-wrap:anywhere }
+.body a { color:#5141bd; text-decoration:underline; overflow-wrap:anywhere }

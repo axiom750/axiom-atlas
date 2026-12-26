@@ -9,9 +9,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname
-  if (path.startsWith('/api/')) {
-    const upstream = httpRequest({ hostname: '127.0.0.1', port: 8080, path: req.url,
-      method: req.method, headers: { ...req.headers, host: 'localhost:8080' } }, response => {
+  if (path === '/api' || path.startsWith('/api/')) {
+    const upstream = httpRequest({ hostname: '127.0.0.1', port: 8081, path: req.url,
+      method: req.method, headers: { ...req.headers, host: 'localhost:8081' } }, response => {
       res.writeHead(response.statusCode, response.headers)
       response.pipe(res)
     })

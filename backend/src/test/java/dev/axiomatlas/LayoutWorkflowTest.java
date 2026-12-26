@@ -48,6 +48,8 @@ class LayoutWorkflowTest {
         String entryId=saved.get("id").asText();
         String snapshot=saved.get("layout_json").asText();
         mvc.perform(get("/api/learn/"+entryId)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.content_type").value("LAYOUT"))
+            .andExpect(jsonPath("$.rendered_html").doesNotExist())
             .andExpect(jsonPath("$.content_json").isNotEmpty());
         mvc.perform(get("/api/learn").param("q","docker ps --all"))
             .andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.hasItem(entryId)));
