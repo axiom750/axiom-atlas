@@ -47,7 +47,12 @@ async function api(path, options = {}) {
   const response = await fetch('/api' + path, { ...options, headers })
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403
     ? 'Please sign in to continue.' : `Request failed (${response.status}).`)
-  return response.status === 204 ? null : response.json()
+  const body = await response.text()
+  if (!body) return null
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('The API is starting. Please try again in a minute.')
+  }
+  return JSON.parse(body)
 }
 
 function heading(label, title, intro) {

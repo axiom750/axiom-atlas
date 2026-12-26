@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -48,6 +49,7 @@ public class AdminApiController {
     }
 
     @DeleteMapping("/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     void deletePost(@PathVariable Long id) {
         if (!posts.existsById(id)) throw notFound();
         posts.deleteById(id);
@@ -72,6 +74,7 @@ public class AdminApiController {
     }
 
     @DeleteMapping("/projects/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     void deleteProject(@PathVariable Long id) {
         if (!projects.existsById(id)) throw notFound();
         projects.deleteById(id);
