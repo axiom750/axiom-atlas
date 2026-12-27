@@ -103,11 +103,13 @@ For Supabase over IPv4, copy the host, database and username from **Connect → 
 
 Flyway runs during Spring Boot startup after the container starts. It applies pending migrations using the configured database user and records each one in `flyway_schema_history`. That user needs permission to create and update database objects. Check the runtime log for the Flyway result and a successful application startup. Back up an existing database before redeploying. Flyway creates or updates the schema. Moving personal notes from the local H2 file requires a separate data transfer.
 
-## Optional Vercel frontend
+## Separate Vercel frontend and Render API
+
+For independent deployments, set the Render service Root Directory to `backend`, Dockerfile Path to `./Dockerfile`, and Docker Build Context Directory to `.`. Keep the existing database and admin environment variables. Use `/api/health` as the Health Check Path. It returns 204 if PostgreSQL is reachable and 503 if the connection fails. This Dockerfile builds the Spring Boot API without bundling Vite output. Flyway still runs during backend startup.
 
 Deploy the same repo as a **Vite** project with Root Directory `frontend`, Build Command `npm run build` and Output Directory `dist`. No application environment variables are required. Keep admin and PostgreSQL credentials in Render.
 
-Add the following as `frontend/vercel.json` for a split deployment. Replace the example origin with the running Render service URL. The API rewrite preserves the browser's same-origin session and CSRF flow. The remaining rewrites let users open the workspace directly.
+In the Vercel project's **CDN → Routing Rules**, publish these rewrites. Replace the example origin with your Render service URL in the dashboard. The API rewrite preserves the browser's same-origin session and CSRF flow. The remaining rewrites let users open the workspace directly. The Render hostname can stay in project settings.
 
 ```json
 {

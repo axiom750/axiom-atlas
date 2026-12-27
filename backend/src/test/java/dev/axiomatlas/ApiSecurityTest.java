@@ -16,6 +16,11 @@ class ApiSecurityTest {
     @Autowired MockMvc mvc;
 
     @Test
+    void readinessIsAvailableWithoutAnAdminSession() throws Exception {
+        mvc.perform(get("/api/health")).andExpect(status().isNoContent());
+    }
+
+    @Test
     @org.springframework.transaction.annotation.Transactional
     void stagedChangesStayPrivateUntilPublished() throws Exception {
         String payload = """

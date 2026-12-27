@@ -5,7 +5,8 @@
 - The root Dockerfile builds and bundles the frontend with Spring Boot. The production profile reads Render's `PORT`, falling back to 8081. The Docker build context includes source and build files only.
 - The local Docker build and smoke test passed. An isolated PostgreSQL 17 container recorded all seven Flyway migrations on startup. The app listened on the supplied port, served the three UI routes and theme asset, and returned 401 for the private library without a session.
 - The Chrome workflow passed with a deliberately delayed sign-in request. The 28-pixel loading ring appeared centered on desktop and mobile and remained static with reduced motion enabled.
-- See [Render deployment](README.md#deploy-on-render) and [optional Vercel setup](README.md#optional-vercel-frontend). Render still needs a deploy from a commit containing the Dockerfile. The Vercel rewrite needs the actual Render service URL.
+- See [Render deployment](README.md#deploy-on-render) and [separate Vercel and Render deployments](README.md#separate-vercel-frontend-and-render-api). The split deployment uses the API-only Dockerfile in `backend`, the `/api/health` readiness check and a dashboard rewrite pointing at the actual Render service URL.
+- The API-only Docker image built locally. With isolated PostgreSQL, the public feed returned 200, readiness returned 204, the private library returned 401 anonymously and the frontend asset returned 404. All seven migrations ran. Backend tests and the Chrome workflow through separate HTTP listeners passed.
 
 ## Latest changes
 

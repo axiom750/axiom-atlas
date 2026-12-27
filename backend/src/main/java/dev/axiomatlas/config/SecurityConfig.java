@@ -26,7 +26,7 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/", "/index.html", "/theme.js", "/admin", "/admin/", "/admin/design", "/assets/**").permitAll()
                 .requestMatchers("/api/auth/csrf", "/api/auth/me").permitAll()
-                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/learn", "/api/learn/*").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/health", "/api/learn", "/api/learn/*").permitAll()
                 .requestMatchers("/api/layouts", "/api/layouts/**").hasRole("ADMIN")
                 .requestMatchers("/api/library", "/api/library/**").hasRole("ADMIN")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
