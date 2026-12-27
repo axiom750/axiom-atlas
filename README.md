@@ -1,6 +1,6 @@
 # AxiomAtlas
 
-The home page shows public documentation for everyone, including signed-in readers. Bookmark [the private workspace](http://127.0.0.1:5173/admin) to sign in. The public site has no sign-in link. Configure your production frontend host to serve the app entry point for direct visits to /admin and /admin/design.
+The home page shows public documentation for everyone, including signed-in readers. Bookmark [the private workspace](http://127.0.0.1:5173/admin) to sign in. The public site has no sign-in link. The bundled app serves direct visits to /admin and /admin/design.
 
 ## Appearance
 
@@ -82,3 +82,41 @@ java -jar .\backend\build\libs\axiom-atlas-0.1.0.jar --spring.profiles.active=pr
 Supply `DATABASE_URL` (PostgreSQL JDBC URL), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` through the hosting environment before starting the JAR. Configure certificate verification for remote PostgreSQL connections. Back up the database before startup because Flyway applies pending migrations automatically.
 
 Serve port 8081 behind an HTTPS reverse proxy with sign-in rate limiting. The production session cookie requires HTTPS. The JAR serves the UI and API together, including direct visits to the admin routes. Vite is only used during development. Check [the handoff](HANDOFF.md) for local verification results and outstanding release work.
+
+## Deploy on Render
+
+Use a **Docker Web Service** pointed at the branch containing the root `Dockerfile`. Leave Root Directory and Docker Command blank. Use `./Dockerfile` for Dockerfile Path, `.` for Docker Build Context Directory and `/api/learn` for Health Check Path. Open the Render service URL after deploy. It serves both the frontend and API.
+
+The Render service needs these environment variables.
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | A PostgreSQL JDBC URL for the production database |
+| `POSTGRES_USER` | Database login from your provider's connection settings |
+| `POSTGRES_PASSWORD` | Database login password |
+| `ADMIN_USERNAME` | AxiomAtlas sign-in name |
+| `ADMIN_PASSWORD` | Unique, strong AxiomAtlas sign-in password |
+
+The image defaults to the `prod` Spring profile and uses Render's `PORT`. Remove any local profile, loopback address or H2 overrides. `POSTGRES_DB` alone does not select the database. Put its name in the JDBC URL.
+
+For Supabase over IPv4, copy the host, database and username from **Connect → Session pooler** on port 5432. The username usually includes the project reference. For verified TLS, add the provider's CA certificate as a Render secret file named `db-ca.crt` and use a URL such as `jdbc:postgresql://POOLER_HOST:5432/postgres?sslmode=verify-full&sslrootcert=/etc/secrets/db-ca.crt`. Keep credentials in the dedicated variables. Use a database or schema that Supabase does not expose through its Data API for private AxiomAtlas content.
+
+Flyway runs during Spring Boot startup after the container starts. It applies pending migrations using the configured database user and records each one in `flyway_schema_history`. That user needs permission to create and update database objects. Check the runtime log for the Flyway result and a successful application startup. Back up an existing database before redeploying. Flyway creates or updates the schema. Moving personal notes from the local H2 file requires a separate data transfer.
+
+## Optional Vercel frontend
+
+Deploy the same repo as a **Vite** project with Root Directory `frontend`, Build Command `npm run build` and Output Directory `dist`. No application environment variables are required. Keep admin and PostgreSQL credentials in Render.
+
+Add the following as `frontend/vercel.json` for a split deployment. Replace the example origin with the running Render service URL. The API rewrite preserves the browser's same-origin session and CSRF flow. The remaining rewrites let users open the workspace directly.
+
+```json
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://YOUR-SERVICE.onrender.com/api/:path*" },
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/admin/design", "destination": "/index.html" }
+  ]
+}
+```
+
+After deploying the split setup, verify sign-in and saving a private note through the Vercel URL.

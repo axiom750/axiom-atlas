@@ -1,5 +1,12 @@
 # AxiomAtlas handoff
 
+## Render deployment and loader
+
+- The root Dockerfile builds and bundles the frontend with Spring Boot. The production profile reads Render's `PORT`, falling back to 8081. The Docker build context includes source and build files only.
+- The local Docker build and smoke test passed. An isolated PostgreSQL 17 container recorded all seven Flyway migrations on startup. The app listened on the supplied port, served the three UI routes and theme asset, and returned 401 for the private library without a session.
+- The Chrome workflow passed with a deliberately delayed sign-in request. The 28-pixel loading ring appeared centered on desktop and mobile and remained static with reduced motion enabled.
+- See [Render deployment](README.md#deploy-on-render) and [optional Vercel setup](README.md#optional-vercel-frontend). Render still needs a deploy from a commit containing the Dockerfile. The Vercel rewrite needs the actual Render service URL.
+
 ## Latest changes
 
 - **Notes images** can be dragged by their surface and resized from any corner with the aspect ratio preserved. The controls support arrow keys and Shift for precise placement. Use Return image to text to put a photo back inline. Existing inline images keep their placement until moved. `NoteImage.tsx` writes position and width to the Markdown image title during an editor transaction. This requires no new table or migration. The embedded image and its placement still count toward the page limit.
