@@ -3,13 +3,23 @@ import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
 import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent, lazy, Suspense } from 'react'
 import { Command } from 'cmdk'
-import { Search, ArrowRight, ChevronRight, Maximize2, Minimize2, BookOpen } from 'lucide-react'
+import {
+  Search,
+  ArrowRight,
+  ArrowUpRight,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  BookOpen,
+} from 'lucide-react'
 import { Canvas, Icon } from './Canvas'
 import { api, readBlocks, type Row, type Entry } from './api'
 import { catalog, key, placementFor } from './topics'
 import { Markdown, Blocks, Code } from './Reading'
 import { Modal } from './components/ui'
+import { toast } from 'sonner'
 import { courseHref, courseOrder } from './courses'
+import { groupTopics, references } from './DocumentationTopics'
 import './docs.css'
 
 const CourseReader = lazy(() => import('./CourseReader'))
@@ -19,37 +29,55 @@ function routes(home: string) {
     entryUrl: (id: string) => home + '?entry=' + encodeURIComponent(id),
   }
 }
-function Lesson({ row, initial }: { row: Row; initial?: Entry }) {
+function Lesson({
+  row,
+  initial,
+  outline,
+}: {
+  row: Row
+  initial?: Entry
+  outline?: HTMLElement | null
+}) {
   const [entry, set] = useState<Entry | undefined>(initial)
   const [error, fail] = useState('')
+  const [attempt, retry] = useState(0)
   useEffect(() => {
     if (initial) {
       set(initial)
       return
     }
-    let active = true
-    api<Entry>('/learn/' + encodeURIComponent(row.id))
+    const controller = new AbortController()
+    fail('')
+    api<Entry>('/learn/' + encodeURIComponent(row.id), 'GET', undefined, controller.signal)
       .then((x) => {
-        if (active) set(x)
+        if (!controller.signal.aborted) set(x)
       })
       .catch((e) => {
-        if (active) fail(e.message)
+        if (!controller.signal.aborted) fail(e.message)
       })
-    return () => {
-      active = false
-    }
-  }, [row.id, initial])
-  if (!entry) return error ? <p role="alert">{error}</p> : <Loader />
+    return () => controller.abort()
+  }, [row.id, initial, attempt])
+  if (!entry)
+    return error ? (
+      <div className="doc-load-error">
+        <p role="alert">{error}</p>
+        <button type="button" onClick={() => retry((n) => n + 1)}>
+          Retry guide
+        </button>
+      </div>
+    ) : (
+      <Loader />
+    )
   if (entry.design_json)
     return (
       <>
-        <ReaderTools />
+        <ReaderTools outline={outline} />
         <Canvas entry={entry} />
       </>
     )
   return (
     <div className="prose">
-      <ReaderTools />
+      <ReaderTools outline={outline} />
       {entry.layout_json ? (
         <Blocks
           blocks={readBlocks(entry.layout_json)}
@@ -85,6 +113,26 @@ function Finder({
   const [q, set] = useState(initial)
   const [results, show] = useState(rows)
   const [error, fail] = useState(false)
+  const [courseMatches, setCourseMatches] = useState<
+    { topic: string; title: string; href: string }[]
+  >([])
+  useEffect(() => {
+    if (home !== '/' || !q.trim()) {
+      setCourseMatches([])
+      return
+    }
+    let active = true
+    import('./CourseReader')
+      .then(({ findCourseLessons }) => {
+        if (active) setCourseMatches(findCourseLessons(q))
+      })
+      .catch(() => {
+        if (active) setCourseMatches([])
+      })
+    return () => {
+      active = false
+    }
+  }, [home, q])
   useEffect(() => {
     const c = new AbortController()
     fail(false)
@@ -100,7 +148,7 @@ function Finder({
           .catch(() => {
             if (!c.signal.aborted) fail(true)
           }),
-      150,
+      350,
     )
     return () => {
       clearTimeout(timer)
@@ -135,6 +183,12 @@ function Finder({
                 {t.name}
               </Command.Item>
             ))}
+          {courseMatches.map(({ title, topic, href }) => (
+            <Command.Item key={href} value={'course:' + href} onSelect={() => go(href)}>
+              <BookOpen />
+              {title} <small>{topic} course</small>
+            </Command.Item>
+          ))}
           {error ? (
             <p>Search failed. Please retry.</p>
           ) : (
@@ -173,11 +227,22 @@ export default function Docs({
   const [feedLoaded, markFeedLoaded] = useState(false)
   const [search, find] = useState<string | null>(null)
   const [focus, expand] = useState(false)
+  const [openingGuide, setOpeningGuide] = useState(false)
+  const [browseOpen, browse] = useState(false)
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 1160px)').matches)
+  const [courseRail, setCourseRail] = useState<HTMLDivElement | null>(null)
+  const [outline, setOutline] = useState<HTMLElement | null>(null)
   const readingBuiltInCourse =
     !draft &&
     !params.has('entry') &&
     params.get('tab') === 'Course' &&
     courseOrder.some((topic) => key(topic) === key(params.get('topic') || ''))
+  useEffect(() => {
+    const viewport = matchMedia('(min-width: 1160px)')
+    const sync = () => setWide(viewport.matches)
+    viewport.addEventListener('change', sync)
+    return () => viewport.removeEventListener('change', sync)
+  }, [])
   useEffect(() => {
     if (readingBuiltInCourse || feedLoaded) return
     const controller = new AbortController()
@@ -217,14 +282,7 @@ export default function Docs({
   }, [])
 
   const topics = catalog(rows)
-  const counts = new Map<string, number>()
-  for (const r of rows)
-    if (placementFor(r.tags) === 'guide')
-      counts.set(key(r.topic), (counts.get(key(r.topic)) || 0) + 1)
-  function guideCount(name: string) {
-    const n = counts.get(key(name)) || 0
-    return n === 0 ? 'Overview' : n === 1 ? '1 guide' : n + ' guides'
-  }
+  const groups = groupTopics(topics)
   function resolve(params: URLSearchParams) {
     const role = draft && placementFor(draft.tags)
     const id = draft ? (role === 'guide' ? draft.id : null) : params.get('entry')
@@ -264,31 +322,51 @@ export default function Docs({
     resolve(params)
   const hasCourse = !designer && !draft && courseOrder.some((name) => name === topic?.name)
   const showingCourse = hasCourse && !lesson && tab === 'Course'
+  const hasOutline = wide && !focus && !designer && (showingCourse || !!current)
   const pending = useRef<AbortController | null>(null)
+  const readPages = useRef(new Map<string, Entry>())
   async function visit(href: string, push = true) {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
     const target = new URL(href, location.origin)
     const row = resolve(target.searchParams).current
+    const cached = row && readPages.current.get(row.id)
+    setOpeningGuide(!!row && cached?.updated_at !== row.updated_at)
     try {
       const entry = row
-        ? await api<Entry>(
-            '/learn/' + encodeURIComponent(row.id),
-            'GET',
-            undefined,
-            controller.signal,
-          )
+        ? cached?.updated_at === row.updated_at
+          ? cached
+          : await api<Entry>(
+              '/learn/' + encodeURIComponent(row.id),
+              'GET',
+              undefined,
+              controller.signal,
+            )
         : undefined
       if (controller.signal.aborted) return
+      if (entry) {
+        readPages.current.set(entry.id, entry)
+        if (readPages.current.size > 12) {
+          const first = readPages.current.keys().next().value
+          if (first) readPages.current.delete(first)
+        }
+      }
       if (push) history.pushState(null, '', href)
+      browse(false)
       showPage({ params: target.searchParams, entry })
     } catch {
-      if (!controller.signal.aborted) location.assign(href)
+      if (controller.signal.aborted) return
+      if (push) toast.error('Could not open this guide. Try again in a moment.')
+      else showPage({ params: target.searchParams })
+    } finally {
+      if (pending.current === controller) setOpeningGuide(false)
     }
   }
   const back = useEffectEvent(() => {
-    void visit(location.href, false)
+    if (new URLSearchParams(location.search).toString() !== params.toString()) {
+      void visit(location.href, false)
+    }
   })
   useEffect(() => {
     if (designer || draft) return
@@ -307,7 +385,7 @@ export default function Docs({
   }, [lesson, topic])
   return (
     <div
-      className="docs"
+      className={'docs' + (designer ? '' : ' public-docs')}
       onClick={(e) => {
         if (
           (!designer && !!draft) ||
@@ -332,10 +410,14 @@ export default function Docs({
         e.preventDefault()
         if (designer) {
           if (!link.hasAttribute('aria-current')) designer.go(href)
-        } else void visit(href)
+        } else if (link.href !== location.href) void visit(href)
+        else browse(false)
       }}
     >
-      <div className="doc-top">
+      <a className="doc-skip" href="#doc-content">
+        Skip to content
+      </a>
+      <header className="doc-top">
         <div className="doc-wrap">
           <a href={home}>
             <Icon name="stacks" />
@@ -348,78 +430,59 @@ export default function Docs({
           </button>
           {!designer && <ThemeSwitch />}
         </div>
-      </div>
+        {openingGuide && (
+          <div className="doc-opening">
+            <Loader />
+          </div>
+        )}
+      </header>
       {!id && !name ? (
-        <>
+        <main id="doc-content" className="doc-main" tabIndex={-1}>
           <div className="doc-hero">
             <div className="doc-wrap">
               <div>
-                <small>DEVELOPER LIBRARY</small>
                 <h1>Documentation</h1>
-                <p>Explore the stack, from your first line of Java to your next deployment.</p>
+                <p>
+                  Learn Java, build a Spring service, and ship it with the tools developers use
+                  every day.
+                </p>
                 <a className="course-start" href={courseHref('Java')}>
                   Start with Java <ArrowRight />
                 </a>
               </div>
-              <svg aria-hidden="true" viewBox="0 0 420 230" fill="none">
-                <defs>
-                  <linearGradient id="sheet" x2="1" y2="1">
-                    <stop stopColor="#a7ffdd" stopOpacity=".4" />
-                    <stop offset=".64" stopColor="#2cbaa1" stopOpacity=".12" />
-                    <stop offset="1" stopColor="#89ffe5" stopOpacity=".6" />
-                  </linearGradient>
-                  <pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse">
-                    <circle cx="5" cy="5" r="1" fill="#a3edcd" opacity=".4" />
-                  </pattern>
-                </defs>
-                <rect width="420" height="230" fill="url(#mesh)" />
-                <g stroke="#68d5b5" opacity=".75">
-                  <path d="M5 75h55l84 42m171-15 75-37h25M25 165h44l82-41m249 51h-50l-63-32" />
-                  <path d="M210 4v222" strokeDasharray="3 6" />
-                </g>
-                {[2, 1, 0].map((i) => (
-                  <g key={i} transform={'translate(0 ' + i * 41 + ')'}>
-                    <path d="M58 75 210 7l152 68-152 68Z" fill="#093d37" stroke="#79e2bf" />
-                    <path
-                      d="M58 75 210 7l152 68-152 68Z"
-                      fill="url(#sheet)"
-                      stroke={i === 0 ? '#b4fbd5' : '#51b69c'}
-                    />
-                  </g>
-                ))}
-                <g stroke="#caf9db" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m184 61-31 14 31 14m52-28 31 14-31 14m-8-42-36 56" />
-                </g>
-                {[
-                  [60, 75],
-                  [390, 65],
-                  [69, 165],
-                  [350, 175],
-                  [210, 143],
-                ].map(([cx, cy]) => (
-                  <g key={cx}>
-                    <circle cx={cx} cy={cy} r="8" fill="#91fbc9" opacity=".16" />
-                    <circle cx={cx} cy={cy} r="3" fill="#c1ffb4" />
-                  </g>
-                ))}
-              </svg>
+              <div className="doc-learning-path">
+                <h2>Build a study log</h2>
+                <a href={courseHref('Java', 'first-program')}>
+                  Write your first program <ArrowRight />
+                </a>
+                <a href={courseHref('Spring Boot', 'first-api')}>
+                  Build an HTTP API <ArrowRight />
+                </a>
+                <a href={courseHref('Docker', 'dockerfile')}>
+                  Package the service <ArrowRight />
+                </a>
+              </div>
             </div>
           </div>
           <div className="doc-wrap doc-home">
             <h2>Browse by topic</h2>
-            <div className="doc-grid">
-              {topics.map((t) => (
-                <a key={t.name} href={topicUrl(t.name)}>
-                  <div>
-                    <i style={{ color: t.color }}>
-                      <t.icon />
-                    </i>
-                    <h3>{t.name}</h3>
-                    <Icon name="north_east" />
-                  </div>
-                  <p>{t.intro}</p>
-                  <small className="doc-total">{guideCount(t.name)}</small>
-                </a>
+            <div className="doc-directory">
+              {groups.map(({ title, items }) => (
+                <section className="doc-topic-group" key={title}>
+                  <h3>{title}</h3>
+                  {items.map((t) => (
+                    <a className="doc-topic-link" key={t.name} href={topicUrl(t.name)}>
+                      <i style={{ color: t.color }}>
+                        <t.icon />
+                      </i>
+                      <div>
+                        <h4>{t.name}</h4>
+                        <p>{t.intro}</p>
+                      </div>
+                      <ArrowRight />
+                    </a>
+                  ))}
+                </section>
               ))}
             </div>
             {status === null ? <Loader /> : status && <p role="alert">{status}</p>}
@@ -439,8 +502,8 @@ export default function Docs({
               </section>
             )}
           </div>
-        </>
-      ) : status === null && !showingCourse ? (
+        </main>
+      ) : status === null && !topic ? (
         <Loader />
       ) : !topic ? (
         <div className="doc-wrap doc-home">
@@ -448,23 +511,53 @@ export default function Docs({
           <a href={home}>Browse all topics</a>
         </div>
       ) : (
-        <div className={'doc-wrap doc-view ' + (focus ? 'doc-focus' : '')}>
+        <div
+          className={
+            'doc-wrap doc-view' +
+            (focus ? ' doc-focus' : '') +
+            (hasOutline ? ' doc-with-outline' : '')
+          }
+        >
           {!focus && (
-            <aside aria-label="Topics">
-              <a href={home}>All topics</a>
-              {topics.map((t) => (
-                <a
-                  key={t.name}
-                  href={topicUrl(t.name)}
-                  aria-current={topic === t ? 'page' : undefined}
-                >
-                  <t.icon />
-                  {t.name}
-                </a>
-              ))}
+            <aside className="doc-sidebar" aria-label="Topics">
+              <button
+                type="button"
+                className="doc-browse"
+                aria-expanded={browseOpen}
+                aria-controls="doc-topic-list"
+                onClick={() => browse(!browseOpen)}
+              >
+                <BookOpen /> Browse topics <ChevronRight />
+              </button>
+              <div id="doc-topic-list" className="doc-topic-list">
+                <a href={home}>All topics</a>
+                {groups.map(({ title, items }) => (
+                  <div className="doc-nav-group" key={title}>
+                    <h2>{title}</h2>
+                    {items.map((t) => (
+                      <div key={t.name} className="doc-nav-item">
+                        <a
+                          href={
+                            showingCourse && courseOrder.some((name) => name === t.name)
+                              ? courseHref(t.name)
+                              : topicUrl(t.name)
+                          }
+                          aria-current={topic === t ? 'page' : undefined}
+                        >
+                          <t.icon />
+                          {t.name}
+                        </a>
+                        {topic === t && showingCourse && wide && (
+                          <div ref={setCourseRail} className="course-nav-slot" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
             </aside>
           )}
-          <article>
+          <article id="doc-content" tabIndex={-1}>
             <div className="crumb">
               <a href={home}>Documentation</a>
               <ChevronRight />
@@ -479,7 +572,7 @@ export default function Docs({
               </i>
               {titleField || lesson?.title || topic.name}
             </h1>
-            <div className="doc-tabs">
+            <nav className="doc-tabs" aria-label={topic.name + ' documentation'}>
               {[
                 'Overview',
                 ...(hasCourse ? ['Course'] : []),
@@ -494,11 +587,18 @@ export default function Docs({
                   {label}
                 </a>
               ))}
-            </div>
+            </nav>
             {showingCourse ? (
               <Suspense fallback={<Loader />}>
-                <CourseReader topic={topic.name} selected={params.get('lesson')} />
+                <CourseReader
+                  topic={topic.name}
+                  selected={params.get('lesson')}
+                  rail={courseRail}
+                  outline={outline}
+                />
               </Suspense>
+            ) : status === null ? (
+              <Loader />
             ) : status ? (
               <p>{status}</p>
             ) : current ? (
@@ -510,6 +610,7 @@ export default function Docs({
                     key={current.id}
                     row={current}
                     initial={entry?.id === current.id ? entry : undefined}
+                    outline={outline}
                   />
                 )}
                 {lesson && !draft && cursor >= 0 && (
@@ -552,6 +653,11 @@ export default function Docs({
                     Start the {topic.name} course <ArrowRight />
                   </a>
                 )}
+                {hasCourse && tab === 'Overview' && references[topic.name] && (
+                  <a className="doc-reference" href={references[topic.name].href}>
+                    {references[topic.name].label} <ArrowUpRight />
+                  </a>
+                )}
                 <h2>{tab === 'Guides' ? 'All guides' : 'Start reading'}</h2>
                 {guides.length ? (
                   guides.map((r) => (
@@ -577,6 +683,9 @@ export default function Docs({
               </>
             )}
           </article>
+          {hasOutline && (
+            <aside className="doc-outline-rail" aria-label="Page outline" ref={setOutline} />
+          )}
         </div>
       )}
       {search !== null && (

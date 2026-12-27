@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { Modal } from './components/ui'
 import { Icon } from './Canvas'
 
-export function ReaderTools() {
+export function ReaderTools({ outline }: { outline?: HTMLElement | null } = {}) {
   const panel = useRef<HTMLDivElement>(null)
   const progress = useRef<HTMLDivElement>(null)
   const [heads, list] = useState<HTMLElement[]>([])
@@ -22,7 +23,7 @@ export function ReaderTools() {
             .toLowerCase()
             .replace(/[^\p{L}\p{N}]+/gu, '-')
             .replace(/^-|-$/g, '') || 'section'
-        let id = base
+        let id = h.id || base
         if (seen.has(id)) id += '-' + i
         while (seen.has(id)) id += '-2'
         h.id = id
@@ -79,39 +80,40 @@ export function ReaderTools() {
       dispose()
     }
   }, [])
+  const contents = heads.length > 0 && (
+    <details className="reader-outline" open={innerWidth > 1160}>
+      <summary>On this page</summary>
+      {heads.map((h) => (
+        <div key={h.id}>
+          <a
+            aria-current={h.id === active ? 'location' : undefined}
+            href={'#' + encodeURIComponent(h.id)}
+          >
+            {h.textContent}
+          </a>
+          <button
+            aria-label={'Copy link to ' + h.textContent}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  location.href.split('#')[0] + '#' + encodeURIComponent(h.id),
+                )
+                toast.success('Heading link copied')
+              } catch {
+                toast.error('Clipboard unavailable')
+              }
+            }}
+          >
+            <Icon name="link" />
+          </button>
+        </div>
+      ))}
+    </details>
+  )
   return (
     <div ref={panel}>
       <div className="read-progress" ref={progress} />
-      {heads.length > 0 && (
-        <details className="reader-outline" open={innerWidth > 920}>
-          <summary>On this page</summary>
-          {heads.map((h) => (
-            <div key={h.id}>
-              <a
-                aria-current={h.id === active ? 'location' : undefined}
-                href={'#' + encodeURIComponent(h.id)}
-              >
-                {h.textContent}
-              </a>
-              <button
-                aria-label={'Copy link to ' + h.textContent}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(
-                      location.href.split('#')[0] + '#' + encodeURIComponent(h.id),
-                    )
-                    toast.success('Heading link copied')
-                  } catch {
-                    toast.error('Clipboard unavailable')
-                  }
-                }}
-              >
-                <Icon name="link" />
-              </button>
-            </div>
-          ))}
-        </details>
-      )}
+      {outline ? createPortal(contents, outline) : contents}
       {image && (
         <Modal kind="image-viewer" title={image.alt || 'Image'} close={() => zoom(null)}>
           <img src={image.src} alt={image.alt} />

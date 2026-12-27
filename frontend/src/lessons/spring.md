@@ -30,9 +30,13 @@ public class StudyContainer {
 
 Run it with your IDE or build tool. The container creates the clock before passing it into the service. Business logic can still call the service directly, without asking the container for anything.
 
-**Practice:** Supply `Clock.fixed` with an explicit instant and UTC in a test. Check that the result stays the same on different days.
+### Practice
 
-**Reference:** [Spring IoC container](https://docs.spring.io/spring-framework/reference/core/beans.html).
+Supply `Clock.fixed` with an explicit instant and UTC in a test. Check that the result stays the same on different days.
+
+### Reference
+
+[Spring IoC container](https://docs.spring.io/spring-framework/reference/core/beans.html).
 
 # beans | Register and choose beans
 
@@ -40,9 +44,13 @@ Use `@Bean` methods to construct objects that need explicit setup, including lib
 
 When two beans have the same type, Spring needs a way to choose one for a single injection point. A `@Qualifier` can select the intended bean. A `@Primary` bean is preferred for an otherwise ambiguous single dependency.
 
-**Practice:** In the clock example, add a second bean named `londonClock` with the Europe/London zone. Then choose it for the service using `@Qualifier("londonClock")` on the factory method argument. Check the bean IDs and scanned packages when debugging a missing dependency. Check competing candidates when debugging ambiguity.
+### Practice
 
-**Reference:** [Annotation-based container configuration](https://docs.spring.io/spring-framework/reference/core/beans/annotation-config.html).
+In the clock example, add a second bean named `londonClock` with the Europe/London zone. Then choose it for the service using `@Qualifier("londonClock")` on the factory method argument. Check the bean IDs and scanned packages when debugging a missing dependency. Check competing candidates when debugging ambiguity.
+
+### Reference
+
+[Annotation-based container configuration](https://docs.spring.io/spring-framework/reference/core/beans/annotation-config.html).
 
 # layers | Separate HTTP, business rules and storage
 
@@ -52,9 +60,13 @@ In a study-log app, a controller can receive a request to record minutes. The se
 
 For a use case that performs several related writes, place the transaction boundary around the service operation. Spring's typical proxy-based transaction setup intercepts calls from outside the transactional bean. Calling another method directly on the same object bypasses that proxy. Test transaction behavior with a real test database when verifying rollback.
 
-**Practice:** Draw the call flow for recording a session and listing a weekly total. Mark the exact layer where invalid minutes are rejected.
+### Practice
 
-**Reference:** [Spring transaction management](https://docs.spring.io/spring-framework/reference/data-access/transaction.html).
+Draw the call flow for recording a session and listing a weekly total. Mark the exact layer where invalid minutes are rejected.
+
+### Reference
+
+[Spring transaction management](https://docs.spring.io/spring-framework/reference/data-access/transaction.html).
 
 # spring-lab | Test a use case without starting Spring
 
@@ -62,4 +74,6 @@ Write a `RecordStudySession` service that takes a clock and a repository in its 
 
 Create a second test that starts a small Spring context. It should check wiring between the concrete components rather than repeat every unit test. If the unit test passes but the context test fails, inspect how your beans are registered.
 
-**Check your work:** Explain which classes are created by the container, what part is plain Java and where you would place a transaction when adding persistent storage.
+### Check your work
+
+Explain which classes are created by the container, what part is plain Java and where you would place a transaction when adding persistent storage.

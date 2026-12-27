@@ -22,9 +22,13 @@ public class StudyLog {
 
 Compile with `javac StudyLog.java` and run `java StudyLog Docker`. You should see `Studying Docker`. On JDK 21 you can also run this single source file with `java StudyLog.java Docker`. If you get a class-name error, check that the filename and public class name match exactly.
 
-**Practice:** Run it without an argument. Change the default topic, recompile, and run it again. Explain why running the already compiled class after editing source can produce old output.
+### Practice
 
-**Read next:** [Your first Java code](https://dev.java/learn/first-steps/first-java-code/getting-started/).
+Run it without an argument. Change the default topic, recompile, and run it again. Explain why running the already compiled class after editing source can produce old output.
+
+### Read next
+
+[Your first Java code](https://dev.java/learn/first-steps/first-java-code/getting-started/).
 
 # language-basics | Values, conditions and methods
 
@@ -43,9 +47,13 @@ Add this method inside `StudyLog`, then call `describe(25)` from `main`. Think t
 
 For user input from the command line, parse a number with `Integer.parseInt`. It throws `NumberFormatException` for inputs such as `ten`. Handle that error at the point where the user can correct the input. Use `.equals()` to compare the contents of strings. The `==` operator compares object references for strings.
 
-**Practice:** Add a goal argument and classify a session by comparing it against the given goal. Try one case below the goal, one exactly at it and an invalid string. Write down the expected result for each first.
+### Practice
 
-**Reference:** [Java language tutorials](https://dev.java/learn/).
+Add a goal argument and classify a session by comparing it against the given goal. Try one case below the goal, one exactly at it and an invalid string. Write down the expected result for each first.
+
+### Reference
+
+[Java language tutorials](https://dev.java/learn/).
 
 # collections | Model and summarize study sessions
 
@@ -70,9 +78,13 @@ class Summary {
 
 Save and run `java Summary.java`. The result is 30. `filter` selects sessions, `mapToInt` converts each one to minutes, and `sum` produces the result. Write the same calculation with a loop if a stream feels harder to read. Use a `List` when order and repetition matter, a `Set` when uniqueness matters, and a `Map` for lookup by key.
 
-**Practice:** Add a second Java session and predict the total. Then use a `Map<String, Integer>` to accumulate minutes for every topic. Try the empty list and explain what result an empty total should have.
+### Practice
 
-**Reference:** [Java collections and streams](https://dev.java/learn/api/collections-and-streams/).
+Add a second Java session and predict the total. Then use a `Map<String, Integer>` to accumulate minutes for every topic. Try the empty list and explain what result an empty total should have.
+
+### Reference
+
+[Java collections and streams](https://dev.java/learn/api/collections-and-streams/).
 
 # java-lab | Build and check a command-line study log
 
@@ -83,6 +95,10 @@ Combine the earlier examples into a program that reads session arguments in the 
 3. Accumulate a validated session with `totals.merge(topic, minutes, Integer::sum)`.
 4. Print one line per topic. Try `java StudyLog.java Java=30 Git=15 Java=10`. Java should total 40 and Git should total 15.
 
-**Check your work:** `Java=bad` should produce a useful error message. Try with no arguments and decide what help the user needs. Extract the aggregation into a method that accepts a list so the expected totals can become automated tests in the Maven or Gradle chapters.
+### Check your work
 
-**Continue:** Use Git to capture this first working version, then pick a build tool to run repeatable tests.
+`Java=bad` should produce a useful error message. Try with no arguments and decide what help the user needs. Extract the aggregation into a method that accepts a list so the expected totals can become automated tests in the Maven or Gradle chapters.
+
+### Continue
+
+Use Git to capture this first working version, then pick a build tool to run repeatable tests.

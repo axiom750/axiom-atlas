@@ -163,13 +163,9 @@
     opacity: 1;
   }
 }
-.design-index > a,
-.doc-grid a {
+.design-index > a {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 44px;
-}
-.doc-grid a {
-  contain-intrinsic-block-size: auto 160px;
 }
 
 .mode-switch {

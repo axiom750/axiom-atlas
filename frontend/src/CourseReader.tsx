@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import { courseHref, courseOrder } from './courses'
 import { Markdown } from './Reading'
 import { ReaderTools } from './ReaderTools'
@@ -38,12 +39,30 @@ const courses = Object.fromEntries(
   ]),
 )
 
+export function findCourseLessons(query: string) {
+  const words = query.trim().toLowerCase().split(/s+/).filter(Boolean)
+  if (!words.length) return []
+  return courseOrder
+    .flatMap((topic) =>
+      courses[topic]
+        .filter(({ title }) =>
+          words.every((word) => (topic + ' ' + title).toLowerCase().includes(word)),
+        )
+        .map(({ id, title }) => ({ topic, title, href: courseHref(topic, id) })),
+    )
+    .slice(0, 8)
+}
+
 export default function CourseReader({
   topic,
   selected,
+  rail,
+  outline,
 }: {
   topic: string
   selected: string | null
+  rail?: HTMLElement | null
+  outline?: HTMLElement | null
 }) {
   const lessons = courses[topic]
   const index = selected ? lessons.findIndex(({ id }) => id === selected) : 0
@@ -51,25 +70,28 @@ export default function CourseReader({
   const previous = lessons[index - 1]
   const next = lessons[index + 1]
   const nextTopic = courseOrder[courseOrder.findIndex((name) => name === topic) + 1]
+  const indexLinks = (
+    <nav className="course-index" aria-label={topic + ' course lessons'}>
+      {lessons.map(({ id, title }, i) => (
+        <a
+          key={id}
+          href={courseHref(topic, id)}
+          aria-current={lesson?.id === id ? 'page' : undefined}
+        >
+          <span>{i + 1}</span>
+          {title}
+        </a>
+      ))}
+    </nav>
+  )
   return (
     <div className="course">
-      <nav className="course-index" aria-label={topic + ' course lessons'}>
-        {lessons.map(({ id, title }, i) => (
-          <a
-            key={id}
-            href={courseHref(topic, id)}
-            aria-current={lesson?.id === id ? 'page' : undefined}
-          >
-            <span>{i + 1}</span>
-            {title}
-          </a>
-        ))}
-      </nav>
+      {rail ? createPortal(indexLinks, rail) : indexLinks}
       {lesson ? (
         <>
           <div className="prose course-lesson" key={lesson.id}>
             <h2>{lesson.title}</h2>
-            <ReaderTools />
+            <ReaderTools outline={outline} />
             <Markdown body={lesson.body} />
           </div>
           <div className="doc-pager">

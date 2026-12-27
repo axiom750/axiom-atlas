@@ -190,11 +190,23 @@ try {
   await p.getByRole('link', { name: 'Start with Java' }).click()
   await title('Run your first Java program')
   await expect(p.locator('.course-index a')).toHaveCount(4)
+  await expect(p.locator('.doc-sidebar .course-index [aria-current=page]')).toContainText(
+    'Run your first Java program',
+  )
   await expect(p.locator('.course-lesson')).toContainText('javac StudyLog.java')
+  const courseTimeOrigin = await p.evaluate(() => performance.timeOrigin)
+  await p.locator('.doc-outline-rail').getByRole('link', { name: 'Practice', exact: true }).click()
+  expect(new URL(p.url()).hash).toBe('#practice')
   await p.locator('.course-index a').nth(1).click()
   await title('Values, conditions and methods')
+  expect(await p.evaluate(() => performance.timeOrigin)).toBe(courseTimeOrigin)
   await p.reload()
   await title('Values, conditions and methods')
+  await p.screenshot({ path: 'test-results/docs-reader.png' })
+  await p.keyboard.press('Control+K')
+  await p.locator('[cmdk-input]').fill('Run your first HTTP endpoint')
+  await p.getByRole('option', { name: /Run your first HTTP endpoint/ }).click()
+  await title('Run your first HTTP endpoint')
   const courseCheck = await ctx.newPage()
   await courseCheck.route('**/api/learn', (route) => route.abort())
   for (const [topic, heading] of [
@@ -214,6 +226,21 @@ try {
     await courseCheck.locator('.course-index a').last().click()
     await expect(courseCheck.locator('.course-lesson')).toContainText('Check your work')
   }
+  await courseCheck.setViewportSize({ width: 390, height: 844 })
+  await expect(courseCheck.getByRole('button', { name: 'Browse topics' })).toBeVisible()
+  await courseCheck.getByRole('button', { name: 'Browse topics' }).click()
+  await expect(
+    courseCheck.locator('.doc-sidebar').getByRole('link', { name: 'Docker' }),
+  ).toBeVisible()
+  await courseCheck.locator('.doc-sidebar').getByRole('link', { name: 'Docker' }).click()
+  await expect(
+    courseCheck.getByRole('heading', { name: 'Run an image and inspect a container' }),
+  ).toBeVisible()
+  await expect(courseCheck.locator('.course .course-index a')).toHaveCount(4)
+  expect(
+    await courseCheck.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390)
+  await courseCheck.screenshot({ path: 'test-results/docs-reader-mobile.png' })
   await courseCheck.close()
   console.log('Reader, copy, topic digest, focus and mobile passed')
   expect(publicRequests.every((path) => path.startsWith('/api/learn'))).toBe(true)

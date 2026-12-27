@@ -1,5 +1,12 @@
 # AxiomAtlas handoff
 
+## Public documentation reader
+
+- The public homepage groups technologies by workflow and links directly into the study-log learning path. Topic pages retain their Overview, Course, Guides and Examples URLs. Reference links point to the official documentation for each technology.
+- The desktop reader shows topic and course navigation beside the article and an outline to its right. On phones, the topic rail collapses and lessons remain accessible in the article. Heading links, course search and focus mode work inside the reader.
+- Internal links update the URL in place. The reader keeps recently fetched guide details in a bounded in-memory cache and keeps the current guide visible during a pending request. A failed link can be retried without a full-page reload. Course URLs still open without API traffic.
+- The production frontend build and Chrome workflow passed. Checks covered lesson search, heading links, switching lessons within the same document, mobile topic navigation, private access and publishing. Desktop and mobile screenshots are in `frontend/test-results`.
+
 ## Diary save cadence and public courses
 
 - The diary combines edits after five seconds of inactivity and starts automatic writes at least 20 seconds apart per open note. Continuous typing schedules an attempt after one minute. Explicit saves and in-app navigation can flush immediately. Failed saves offer a manual retry. Closing a tab with unsaved edits requests a browser warning.
