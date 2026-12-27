@@ -6,6 +6,7 @@ import { Button, useDecision } from './components/ui'
 import { Stamp, Stickies, position, StickyPad } from './Diary'
 import { useGuard, type LeaveRef } from './Writer'
 import Rich from './Rich'
+import { wrapDiaryText } from './DiaryTextFlow'
 
 export default function Notebook({
   entry,
@@ -103,6 +104,27 @@ export default function Notebook({
   useGuard(() => {
     if (!dialog) void flush()
   })
+  useLayoutEffect(() => {
+    const page = paper.current!
+    if (mode !== 'write' || !draft.notes.length) {
+      page.style.removeProperty('--diary-wrap-height')
+      return
+    }
+    const update = () => wrapDiaryText(page)
+    update()
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(update)
+    })
+    observer.observe(page)
+    const editor = page.querySelector('.tiptap')
+    if (editor) observer.observe(editor)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [draft.notes, mode])
   useLayoutEffect(() => {
     leave.current = async (run) => {
       if (!pendingDelete.current && (await flush())) run()
@@ -214,7 +236,9 @@ export default function Notebook({
               'px)',
           }}
         >
-          <Stickies notes={draft.notes} change={(notes) => change({ notes })} />
+          {mode === 'write' && (
+            <Stickies notes={draft.notes} change={(notes) => change({ notes })} />
+          )}
           {mode === 'source' ? (
             <textarea
               className="source"

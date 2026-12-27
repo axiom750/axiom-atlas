@@ -620,6 +620,39 @@ try {
   await expect(p.locator('.sync')).toHaveText('Saved')
   await p.locator('.page-tree button').filter({ hasText: 'Field diary' }).click()
   await expect(p.locator('.tiptap')).toContainText('More text.')
+  await p.locator('.tiptap').fill('Diary text should stay readable beside each sticky. '.repeat(65))
+  const diaryTextPlacement = () =>
+    p.locator('.tiptap').evaluate((editor) => {
+      const notes = Array.from(document.querySelectorAll('.notebook .sticky-paper'), (note) =>
+        note.getBoundingClientRect(),
+      )
+      const range = document.createRange()
+      const lines = []
+      const text = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT)
+      while (text.nextNode()) {
+        range.selectNodeContents(text.currentNode)
+        lines.push(...Array.from(range.getClientRects()).filter((rect) => rect.width > 0))
+      }
+      const beside = lines.some((line) =>
+        notes.some((note) => line.bottom > note.top && line.top < note.bottom),
+      )
+      const hidden = lines.some((line) =>
+        notes.some(
+          (note) =>
+            line.left < note.right &&
+            line.right > note.left &&
+            line.top < note.bottom &&
+            line.bottom > note.top,
+        ),
+      )
+      return { beside, hidden }
+    })
+  await expect.poll(diaryTextPlacement).toEqual({ beside: true, hidden: false })
+  await btn('Move sticky').first().press('ArrowUp')
+  await expect.poll(diaryTextPlacement).toEqual({ beside: true, hidden: false })
+  await p.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => (await diaryTextPlacement()).hidden).toBe(false)
+  await p.setViewportSize({ width: 1440, height: 970 })
   await click('Directory')
   await title('Browser note')
   await click('Template Studio')

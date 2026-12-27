@@ -30,6 +30,8 @@ The original Directory editor still saves a public lesson immediately. Use **Des
 
 Open **Notes** and type directly on the lined page. Your diary saves automatically after a short pause. Choose **New diary page** for another dated, numbered page. Drag a lemon, mint, rose or sky sticky from the toolbar onto the paper. Type or paste a reminder, choose a color, drag the tape to move it, or drag a corner to resize it. You can also focus the tape or a corner and use the arrow keys. Notes are private and appear separately from Digest.
 
+Diary text wraps beside sticky notes as you move or resize them. On narrow pages the writing continues below when there is too little room beside a sticky. The layout follows your screen width and leaves the saved Markdown intact.
+
 In **Notes**, drag an image by its surface to place it anywhere on the ruled paper. Drag a corner to resize it proportionally. Focus the image or a corner and use the arrow keys for 10-pixel steps, or hold Shift for single pixels. Escape cancels a drag. Use **Return image to text** to put it back into the writing flow. Older inline images stay inline until moved or resized. Wait for **Saved** before closing the tab.
 
 In the compact workspace sidebar the globe beside **Design docs** opens the public documentation in a new tab. Drag the right edge of the sidebar to change its width.

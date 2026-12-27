@@ -146,11 +146,16 @@ export function NoteImage({ node, editor, updateAttributes, deleteNode }: NodeVi
       const bottom = Array.from(frames, (photo) => photo.getBoundingClientRect().bottom - top + 36)
       paper!.style.setProperty('--photo-bottom', Math.ceil(Math.max(0, ...bottom)) + 'px')
     }
-    const observer = new ResizeObserver(sync)
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(sync)
+    })
     observer.observe(el)
     sync()
     return () => {
       observer.disconnect()
+      cancelAnimationFrame(frame)
       queueMicrotask(sync)
     }
   }, [current?.y, !!current])

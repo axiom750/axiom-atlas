@@ -2085,6 +2085,18 @@ nav button > *:not(.tab) {
 }
 .notebook .paper-body .tiptap {
   min-height: 640px;
+  overflow-wrap: anywhere;
+}
+.notebook .paper-body .tiptap::before {
+  content: '';
+  float: var(--diary-wrap-side, left);
+  width: 100%;
+  height: var(--diary-wrap-height, 0px);
+  shape-outside: var(--diary-wrap-shape, none);
+  pointer-events: none;
+}
+.notebook .tiptap > :is(pre, .tableWrapper, blockquote, ul, ol) {
+  display: flow-root;
 }
 .notebook .paper-body .rich > .image-btn {
   position: absolute;
