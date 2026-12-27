@@ -1,3 +1,4 @@
+import { topics } from './topics'
 import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
 import { Canvas } from './Canvas'
@@ -36,15 +37,9 @@ import {
   LogOut,
   PenLine,
   UserRound,
-  GitBranch,
   Database,
-  Coffee,
-  Box,
-  Leaf,
   Terminal,
-  Boxes,
   FileText,
-  GitMerge,
   ArrowUp,
   Menu,
   ALargeSmall,
@@ -66,19 +61,12 @@ import { Palette, Digest, useIndex } from './Search'
 import { Button, Modal } from './components/ui'
 const Writer = lazy(() => import('./Writer'))
 const Studio = lazy(() => import('./Studio'))
-const topics: Record<string, [typeof GitBranch, string]> = {
-  Git: [GitBranch, '#ef6847'],
-  Docker: [Box, '#3187e9'],
-  Java: [Coffee, '#d18a24'],
-  PostgreSQL: [Database, '#497ccc'],
-  'Spring Boot': [Leaf, '#52a66d'],
-  Linux: [Terminal, '#8591a7'],
-  Gradle: [Boxes, '#22a29b'],
-  GitLab: [GitMerge, '#eb8447'],
-}
+const topicIcons = new Map(topics.map(({ name, icon }) => [name, icon]))
+topicIcons.set('Linux', Terminal)
+topicIcons.set('PostgreSQL', Database)
 function Topic({ topic }: { topic: string }) {
-  const [Icon, color] = Object.hasOwn(topics, topic) ? topics[topic] : [FileText, 'var(--accent)']
-  return <Icon style={{ color }} />
+  const Icon = topicIcons.get(topic) ?? FileText
+  return <Icon />
 }
 function Login({ close, done }: { close: () => void; done: () => void }) {
   const E = toast.error
@@ -571,9 +559,7 @@ export default function App() {
         <div className="atlas-symbol">
           <Layers3 />
         </div>
-        <span>
-          Axiom<span>Atlas</span>
-        </span>
+        <span>AxiomAtlas</span>
         {owner && (
           <Button title="New page" variant="ghost" onClick={() => open('new')}>
             <SquarePen />
@@ -997,7 +983,7 @@ export default function App() {
               ) : term ? (
                 <Digest term={term} index={index} rows={rows} owner={!!owner} />
               ) : item ? (
-                <article key={item.id}>
+                <article className="library-article" key={item.id}>
                   <div className="topic">
                     <button onClick={() => route(section, undefined, item.topic)}>
                       <Topic topic={item.topic} />

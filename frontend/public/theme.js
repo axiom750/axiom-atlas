@@ -16,7 +16,7 @@
     }
     root.dataset.mode = mode
     root.classList.toggle('dark', dark)
-    document.querySelector('meta[name="theme-color"]').content = dark ? '#101416' : '#ffffff'
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#1b1e23' : '#ffffff'
     window.dispatchEvent(new Event('atlas-theme'))
   }
   let mode

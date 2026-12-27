@@ -24,7 +24,7 @@ const content: Record<(typeof courseOrder)[number], string> = {
   GitHub: github,
   GitLab: gitlab,
 }
-const courses = Object.fromEntries(
+export const courses = Object.fromEntries(
   courseOrder.map((topic) => [
     topic,
     content[topic]
@@ -40,7 +40,7 @@ const courses = Object.fromEntries(
 )
 
 export function findCourseLessons(query: string) {
-  const words = query.trim().toLowerCase().split(/s+/).filter(Boolean)
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   return courseOrder
     .flatMap((topic) =>
@@ -86,7 +86,16 @@ export default function CourseReader({
   )
   return (
     <div className="course">
-      {rail ? createPortal(indexLinks, rail) : indexLinks}
+      {rail ? (
+        createPortal(indexLinks, rail)
+      ) : (
+        <details key={lesson?.id} className="lesson-menu">
+          <summary>
+            {lesson ? 'Lesson ' + (index + 1) + ' of ' + lessons.length : 'Choose a lesson'}
+          </summary>
+          {indexLinks}
+        </details>
+      )}
       {lesson ? (
         <>
           <div className="prose course-lesson" key={lesson.id}>
@@ -115,7 +124,7 @@ export default function CourseReader({
         </>
       ) : (
         <p>
-          Choose a lesson from the course above. <BookOpen />
+          This lesson was not found. Choose a lesson from the course list. <BookOpen />
         </p>
       )}
     </div>

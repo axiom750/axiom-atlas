@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { List } from 'lucide-react'
+import { Popover } from 'radix-ui'
 import { toast } from 'sonner'
 import { Modal } from './components/ui'
 import { Icon } from './Canvas'
@@ -80,40 +82,53 @@ export function ReaderTools({ outline }: { outline?: HTMLElement | null } = {}) 
       dispose()
     }
   }, [])
-  const contents = heads.length > 0 && (
-    <details className="reader-outline" open={innerWidth > 1160}>
-      <summary>On this page</summary>
-      {heads.map((h) => (
-        <div key={h.id}>
-          <a
-            aria-current={h.id === active ? 'location' : undefined}
-            href={'#' + encodeURIComponent(h.id)}
-          >
-            {h.textContent}
-          </a>
-          <button
-            aria-label={'Copy link to ' + h.textContent}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(
-                  location.href.split('#')[0] + '#' + encodeURIComponent(h.id),
-                )
-                toast.success('Heading link copied')
-              } catch {
-                toast.error('Clipboard unavailable')
-              }
-            }}
-          >
-            <Icon name="link" />
-          </button>
-        </div>
-      ))}
-    </details>
+  const [open, setOpen] = useState(false)
+  const contents = heads.length > 0 && outline && (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger aria-label="On this page" title="On this page">
+        <List />
+      </Popover.Trigger>
+      <Popover.Content
+        className="reader-outline"
+        align="end"
+        sideOffset={6}
+        collisionPadding={15}
+        aria-label="Page outline"
+      >
+        <strong>On this page</strong>
+        {heads.map((h) => (
+          <div key={h.id}>
+            <a
+              aria-current={h.id === active ? 'location' : undefined}
+              onClick={() => setOpen(false)}
+              href={'#' + encodeURIComponent(h.id)}
+            >
+              {h.textContent}
+            </a>
+            <button
+              aria-label={'Copy link to ' + h.textContent}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    location.href.split('#')[0] + '#' + encodeURIComponent(h.id),
+                  )
+                  toast.success('Heading link copied')
+                } catch {
+                  toast.error('Clipboard unavailable')
+                }
+              }}
+            >
+              <Icon name="link" />
+            </button>
+          </div>
+        ))}
+      </Popover.Content>
+    </Popover.Root>
   )
   return (
     <div ref={panel}>
       <div className="read-progress" ref={progress} />
-      {outline ? createPortal(contents, outline) : contents}
+      {outline && createPortal(contents, outline)}
       {image && (
         <Modal kind="image-viewer" title={image.alt || 'Image'} close={() => zoom(null)}>
           <img src={image.src} alt={image.alt} />

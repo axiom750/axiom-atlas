@@ -14,7 +14,8 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  background: var(--paper);
+  border-top: 4px solid var(--stripe);
   backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--line);
   padding: 11px 3%;
@@ -30,7 +31,7 @@
 .design-bar button,
 .design-bar a,
 .design-index a {
-  border-radius: 24px;
+  border-radius: var(--radius-panel);
   padding: 10px 14px;
   gap: 7px;
   font-size: 13px;
@@ -46,14 +47,13 @@
 }
 .design-bar button.design-primary,
 .design-primary {
-  background: #076c56;
-  color: white;
-  box-shadow: 0 3px 7px #00684521;
+  background: var(--action);
+  color: var(--on-action);
 }
 .design-bar button.design-primary:hover,
 .design-primary:hover {
-  background: #075544;
-  color: white;
+  background: color-mix(in srgb, var(--action) 88%, var(--ink));
+  color: var(--on-action);
 }
 .design-settings {
   justify-content: center;
@@ -69,7 +69,7 @@
   border: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   padding: 11px 14px;
   max-width: 100%;
   font-size: 14px;
@@ -99,7 +99,7 @@
   margin-bottom: 22px;
 }
 .design-index > a {
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   padding: 16px;
   gap: 16px;
   font-size: 16px;
@@ -124,17 +124,17 @@
   position: relative;
   border: 1px dashed var(--line);
   padding: 12px 16px 18px;
-  border-radius: 17px;
+  border-radius: var(--radius-panel);
   min-height: 88px;
   scroll-margin: 120px 0;
 }
 .design-part.selected,
 .design-part:hover {
-  border-color: var(--green);
+  border-color: var(--stripe);
 }
 .design-part.selected {
   border-style: solid;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 8%, transparent);
+  box-shadow: inset 3px 0 var(--stripe);
 }
 .part-tools {
   font-size: 12px;
@@ -145,7 +145,7 @@
 }
 .part-tools button {
   padding: 5px;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   gap: 4px;
 }
 .part-tools button:disabled {
@@ -185,10 +185,8 @@
   z-index: 30;
   max-width: 96vw;
   background: var(--paper);
-  border-radius: 22px;
-  box-shadow:
-    0 12px 42px #102d3130,
-    0 3px 8px #1128221c;
+  border-radius: var(--radius-panel);
+  box-shadow: 0 8px 26px #0002;
   border: 1px solid var(--line);
   padding: 7px;
 }
@@ -203,7 +201,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 580;
-  border-radius: 15px;
+  border-radius: var(--radius-panel);
 }
 .insert-tools .material-symbols-rounded {
   font-size: 23px;
@@ -259,7 +257,7 @@
 }
 .design-topics section {
   border: 1px solid var(--line);
-  border-radius: 17px;
+  border-radius: var(--radius-panel);
   padding: 16px;
   background: var(--side);
 }
@@ -274,7 +272,7 @@
   justify-content: space-between;
   padding: 7px;
   color: var(--body);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 .design-topics section a:hover {
   background: var(--paper);
@@ -317,7 +315,7 @@
   align-self: stretch;
   min-width: 38px;
   min-height: 38px;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   color: var(--muted);
   background: var(--side);
 }
@@ -340,7 +338,7 @@
   position: fixed;
   z-index: 55;
   pointer-events: none;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--green);
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--green) 15%, transparent);
 }
@@ -465,23 +463,23 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   font-size: 13px;
   font-weight: 600;
-  color: white;
-  background: #076c56;
+  color: var(--on-action);
+  background: var(--action);
   padding: 9px 14px;
   box-shadow: 0 5px 20px #102d3138;
 }
 .part-target {
   position: absolute;
-  border-radius: 6px;
+  border-radius: var(--radius-panel);
   background: var(--green);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 12%, transparent);
 }
 .part-target.side {
   border: 2px dashed var(--green);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--green) 15%, transparent);
 }
 

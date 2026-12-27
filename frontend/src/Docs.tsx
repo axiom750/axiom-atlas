@@ -1,18 +1,18 @@
 import { ReaderTools } from './ReaderTools'
 import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
-import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent, lazy, Suspense } from 'react'
+import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent } from 'react'
 import { Command } from 'cmdk'
 import {
   Search,
   ArrowRight,
-  ArrowUpRight,
+  Layers,
   ChevronRight,
   Maximize2,
   Minimize2,
   BookOpen,
 } from 'lucide-react'
-import { Canvas, Icon } from './Canvas'
+import { Canvas } from './Canvas'
 import { api, readBlocks, type Row, type Entry } from './api'
 import { catalog, key, placementFor } from './topics'
 import { Markdown, Blocks, Code } from './Reading'
@@ -20,9 +20,11 @@ import { Modal } from './components/ui'
 import { toast } from 'sonner'
 import { courseHref, courseOrder } from './courses'
 import { groupTopics, references } from './DocumentationTopics'
+import CourseReader, { courses, findCourseLessons } from './CourseReader'
+import { TopicOverview, SampleResult } from './TopicOverview'
+import { DocumentationNav } from './DocumentationNav'
 import './docs.css'
 
-const CourseReader = lazy(() => import('./CourseReader'))
 function routes(home: string) {
   return {
     topicUrl: (name: string) => home + '?topic=' + encodeURIComponent(name),
@@ -113,26 +115,7 @@ function Finder({
   const [q, set] = useState(initial)
   const [results, show] = useState(rows)
   const [error, fail] = useState(false)
-  const [courseMatches, setCourseMatches] = useState<
-    { topic: string; title: string; href: string }[]
-  >([])
-  useEffect(() => {
-    if (home !== '/' || !q.trim()) {
-      setCourseMatches([])
-      return
-    }
-    let active = true
-    import('./CourseReader')
-      .then(({ findCourseLessons }) => {
-        if (active) setCourseMatches(findCourseLessons(q))
-      })
-      .catch(() => {
-        if (active) setCourseMatches([])
-      })
-    return () => {
-      active = false
-    }
-  }, [home, q])
+  const courseMatches = home === '/' && q.trim() ? findCourseLessons(q) : []
   useEffect(() => {
     const c = new AbortController()
     fail(false)
@@ -229,7 +212,7 @@ export default function Docs({
   const [focus, expand] = useState(false)
   const [openingGuide, setOpeningGuide] = useState(false)
   const [browseOpen, browse] = useState(false)
-  const [wide, setWide] = useState(() => matchMedia('(min-width: 1160px)').matches)
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 921px)').matches)
   const [courseRail, setCourseRail] = useState<HTMLDivElement | null>(null)
   const [outline, setOutline] = useState<HTMLElement | null>(null)
   const readingBuiltInCourse =
@@ -238,7 +221,7 @@ export default function Docs({
     params.get('tab') === 'Course' &&
     courseOrder.some((topic) => key(topic) === key(params.get('topic') || ''))
   useEffect(() => {
-    const viewport = matchMedia('(min-width: 1160px)')
+    const viewport = matchMedia('(min-width: 921px)')
     const sync = () => setWide(viewport.matches)
     viewport.addEventListener('change', sync)
     return () => viewport.removeEventListener('change', sync)
@@ -320,9 +303,9 @@ export default function Docs({
   }
   const { id, lesson, topic, guides, cursor, tab, current, overview, examples, name } =
     resolve(params)
-  const hasCourse = !designer && !draft && courseOrder.some((name) => name === topic?.name)
+  const subject = courseOrder.find((name) => name === topic?.name)
+  const hasCourse = !designer && !draft && !!subject
   const showingCourse = hasCourse && !lesson && tab === 'Course'
-  const hasOutline = wide && !focus && !designer && (showingCourse || !!current)
   const pending = useRef<AbortController | null>(null)
   const readPages = useRef(new Map<string, Entry>())
   async function visit(href: string, push = true) {
@@ -417,15 +400,25 @@ export default function Docs({
       <a className="doc-skip" href="#doc-content">
         Skip to content
       </a>
+      {!designer && !focus && (
+        <a className="doc-strip" href={courseHref('Java', 'first-program')}>
+          Build a study log with Java, Spring Boot and Docker <ArrowRight />
+        </a>
+      )}
       <header className="doc-top">
         <div className="doc-wrap">
-          <a href={home}>
-            <Icon name="stacks" />
-            AxiomAtlas <span>Docs</span>
+          <a className="doc-brand" href={home}>
+            <Layers aria-hidden="true" />
+            AxiomAtlas
           </a>
-          <button aria-label="Search documentation" onClick={() => find('')}>
+          {!designer && (
+            <DocumentationNav
+              topics={topics.map((t) => ({ name: t.name, href: topicUrl(t.name) }))}
+            />
+          )}
+          <button className="doc-search" aria-label="Search documentation" onClick={() => find('')}>
             <Search />
-            <span>Search documentation</span>
+            <span>Search</span>
             <kbd>Ctrl K</kbd>
           </button>
           {!designer && <ThemeSwitch />}
@@ -496,7 +489,7 @@ export default function Docs({
                     <time dateTime={r.updated_at}>
                       {new Date(r.updated_at).toLocaleDateString()}
                     </time>
-                    <Icon name="arrow_forward" />
+                    <ArrowRight />
                   </a>
                 ))}
               </section>
@@ -511,13 +504,7 @@ export default function Docs({
           <a href={home}>Browse all topics</a>
         </div>
       ) : (
-        <div
-          className={
-            'doc-wrap doc-view' +
-            (focus ? ' doc-focus' : '') +
-            (hasOutline ? ' doc-with-outline' : '')
-          }
-        >
+        <main className={'doc-wrap doc-view' + (focus ? ' doc-focus' : '')}>
           {!focus && (
             <aside className="doc-sidebar" aria-label="Topics">
               <button
@@ -529,11 +516,16 @@ export default function Docs({
               >
                 <BookOpen /> Browse topics <ChevronRight />
               </button>
-              <div id="doc-topic-list" className="doc-topic-list">
-                <a href={home}>All topics</a>
+              <nav id="doc-topic-list" className="doc-topic-list" aria-label="All technologies">
+                <a href={home}>
+                  All topics <ChevronRight />
+                </a>
                 {groups.map(({ title, items }) => (
-                  <div className="doc-nav-group" key={title}>
-                    <h2>{title}</h2>
+                  <details open key={title} className="doc-nav-group">
+                    <summary>
+                      <ChevronRight />
+                      {title}
+                    </summary>
                     {items.map((t) => (
                       <div key={t.name} className="doc-nav-item">
                         <a
@@ -544,7 +536,6 @@ export default function Docs({
                           }
                           aria-current={topic === t ? 'page' : undefined}
                         >
-                          <t.icon />
                           {t.name}
                         </a>
                         {topic === t && showingCourse && wide && (
@@ -552,26 +543,43 @@ export default function Docs({
                         )}
                       </div>
                     ))}
-                  </div>
+                  </details>
                 ))}
-              </div>
+              </nav>
             </aside>
           )}
           <article id="doc-content" tabIndex={-1}>
-            <div className="crumb">
-              <a href={home}>Documentation</a>
-              <ChevronRight />
-              <a href={topicUrl(topic.name)}>{topic.name}</a>
-              <button aria-label="Toggle focus mode" onClick={() => expand(!focus)}>
-                {focus ? <Minimize2 /> : <Maximize2 />}
-              </button>
+            <div className="project-heading">
+              <h1>
+                <span className="topic-symbol">
+                  <topic.icon />
+                </span>
+                {titleField || lesson?.title || topic.name}
+              </h1>
+              {hasCourse && !lesson && (
+                <span className="lesson-count">{courses[subject].length} lessons</span>
+              )}
+              <div className="doc-tools">
+                {subject && !designer && (
+                  <a
+                    href={references[subject].href}
+                    title={references[subject].label}
+                    aria-label={references[subject].label}
+                  >
+                    <BookOpen />
+                  </a>
+                )}
+                <div ref={setOutline} className="doc-outline-slot" />
+                <button
+                  aria-label="Toggle focus mode"
+                  title="Toggle focus mode"
+                  aria-pressed={focus}
+                  onClick={() => expand(!focus)}
+                >
+                  {focus ? <Minimize2 /> : <Maximize2 />}
+                </button>
+              </div>
             </div>
-            <h1>
-              <i style={{ color: topic.color }}>
-                <topic.icon />
-              </i>
-              {titleField || lesson?.title || topic.name}
-            </h1>
             <nav className="doc-tabs" aria-label={topic.name + ' documentation'}>
               {[
                 'Overview',
@@ -584,109 +592,137 @@ export default function Docs({
                   aria-current={(lesson ? 'Guides' : tab) === label ? 'page' : undefined}
                   href={topicUrl(topic.name) + '&tab=' + label}
                 >
-                  {label}
+                  {label === 'Course'
+                    ? 'Learn'
+                    : label === 'Examples' && !designer
+                      ? 'Samples'
+                      : label}
                 </a>
               ))}
             </nav>
-            {showingCourse ? (
-              <Suspense fallback={<Loader />}>
+            <div className="project-content">
+              {status && hasCourse && !showingCourse && (
+                <p role="status">
+                  Published guides are currently unavailable. Built-in lessons are still available.
+                </p>
+              )}
+              {showingCourse ? (
                 <CourseReader
                   topic={topic.name}
                   selected={params.get('lesson')}
                   rail={courseRail}
                   outline={outline}
                 />
-              </Suspense>
-            ) : status === null ? (
-              <Loader />
-            ) : status ? (
-              <p>{status}</p>
-            ) : current ? (
-              <>
-                {draft ? (
-                  children
-                ) : (
-                  <Lesson
-                    key={current.id}
-                    row={current}
-                    initial={entry?.id === current.id ? entry : undefined}
-                    outline={outline}
+              ) : status === null ? (
+                <Loader />
+              ) : status && !hasCourse ? (
+                <p>{status}</p>
+              ) : current ? (
+                <>
+                  {draft ? (
+                    children
+                  ) : (
+                    <Lesson
+                      key={current.id}
+                      row={current}
+                      initial={entry?.id === current.id ? entry : undefined}
+                      outline={outline}
+                    />
+                  )}
+                  {lesson && !draft && cursor >= 0 && guides.length > 1 && (
+                    <div className="doc-pager">
+                      {[guides[cursor - 1], guides[cursor + 1]].map((r, i) =>
+                        r ? (
+                          <a key={r.id} href={entryUrl(r.id)}>
+                            <small>{i ? 'Next guide' : 'Previous guide'}</small>
+                            {r.title}
+                          </a>
+                        ) : null,
+                      )}
+                    </div>
+                  )}
+                  {!lesson && guides.length > 0 && (
+                    <a className="doc-next" href={topicUrl(topic.name) + '&tab=Guides'}>
+                      Explore guides <ArrowRight />
+                    </a>
+                  )}
+                </>
+              ) : tab === 'Examples' && topic.sample ? (
+                <div className="prose">
+                  <ReaderTools outline={outline} key={topic.name} />
+                  <h2>{topic.name} example</h2>
+                  <p>{topic.task}</p>
+                  <Code
+                    text={topic.sample}
+                    language={
+                      ['Java', 'Spring', 'Spring Boot'].includes(topic.name)
+                        ? 'java'
+                        : topic.name === 'GitLab'
+                          ? 'yaml'
+                          : 'bash'
+                    }
                   />
-                )}
-                {lesson && !draft && cursor >= 0 && (
-                  <div className="doc-pager">
-                    {[guides[cursor - 1], guides[cursor + 1]].map((r, i) =>
-                      r ? (
-                        <a key={r.id} href={entryUrl(r.id)}>
-                          <small>{i ? 'Next guide' : 'Previous guide'}</small>
-                          {r.title}
-                        </a>
-                      ) : null,
-                    )}
-                  </div>
-                )}
-                {!lesson && guides.length > 0 && (
-                  <a className="doc-next" href={topicUrl(topic.name) + '&tab=Guides'}>
-                    Explore guides <ArrowRight />
-                  </a>
-                )}
-              </>
-            ) : tab === 'Examples' && topic.sample ? (
-              <div className="prose">
-                <p>{topic.task}</p>
-                <Code
-                  text={topic.sample}
-                  language={
-                    ['Java', 'Spring', 'Spring Boot'].includes(topic.name)
-                      ? 'java'
-                      : topic.name === 'GitLab'
-                        ? 'yaml'
-                        : 'bash'
-                  }
+                  {subject && <SampleResult topic={subject} />}
+                </div>
+              ) : hasCourse ? (
+                <TopicOverview
+                  key={subject + tab}
+                  topic={subject}
+                  lessons={courses[subject]}
+                  guides={guides}
+                  guideUrl={entryUrl}
+                  outline={outline}
+                  guidesOnly={tab === 'Guides'}
                 />
-              </div>
-            ) : (
-              <>
-                {tab !== 'Guides' && <p className="doc-intro">{topic.intro}</p>}
-                {hasCourse && tab !== 'Guides' && (
-                  <a className="course-start" href={courseHref(topic.name)}>
-                    Start the {topic.name} course <ArrowRight />
-                  </a>
-                )}
-                {hasCourse && tab === 'Overview' && references[topic.name] && (
-                  <a className="doc-reference" href={references[topic.name].href}>
-                    {references[topic.name].label} <ArrowUpRight />
-                  </a>
-                )}
-                <h2>{tab === 'Guides' ? 'All guides' : 'Start reading'}</h2>
-                {guides.length ? (
-                  guides.map((r) => (
-                    <a key={r.id} className="doc-next" href={entryUrl(r.id)}>
-                      <BookOpen />
-                      {r.title}
+              ) : (
+                <>
+                  {tab !== 'Guides' && <p className="doc-intro">{topic.intro}</p>}
+                  <h2>{tab === 'Guides' ? 'All guides' : 'Start reading'}</h2>
+                  {guides.length ? (
+                    guides.map((r) => (
+                      <a key={r.id} className="doc-next" href={entryUrl(r.id)}>
+                        <BookOpen />
+                        {r.title}
+                        <ArrowRight />
+                      </a>
+                    ))
+                  ) : examples || topic.sample ? (
+                    <a className="doc-next" href={topicUrl(topic.name) + '&tab=Examples'}>
+                      {examples?.title || topic.task}
                       <ArrowRight />
                     </a>
-                  ))
-                ) : examples || topic.sample ? (
-                  <a className="doc-next" href={topicUrl(topic.name) + '&tab=Examples'}>
-                    {examples?.title || topic.task}
-                    <ArrowRight />
-                  </a>
-                ) : (
-                  overview && (
-                    <a className="doc-next" href={topicUrl(topic.name)}>
-                      {overview.title}
-                      <ArrowRight />
-                    </a>
-                  )
-                )}
-              </>
-            )}
+                  ) : (
+                    overview && (
+                      <a className="doc-next" href={topicUrl(topic.name)}>
+                        {overview.title}
+                        <ArrowRight />
+                      </a>
+                    )
+                  )}
+                </>
+              )}
+            </div>
           </article>
-          {hasOutline && (
-            <aside className="doc-outline-rail" aria-label="Page outline" ref={setOutline} />
-          )}
-        </div>
+        </main>
+      )}
+      {!designer && !focus && (
+        <footer className="doc-footer">
+          <div className="doc-wrap">
+            <a className="doc-brand" href={home}>
+              <Layers /> AxiomAtlas
+            </a>
+            {groups.map(({ title, items }) => (
+              <section key={title}>
+                <h2>{title}</h2>
+                {items.map((t) => (
+                  <a key={t.name} href={topicUrl(t.name)}>
+                    {t.name}
+                  </a>
+                ))}
+              </section>
+            ))}
+          </div>
+        </footer>
       )}
       {search !== null && (
         <Finder
