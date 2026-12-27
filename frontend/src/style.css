@@ -2140,6 +2140,9 @@ nav button > *:not(.tab) {
 .grip:active {
   cursor: grabbing;
 }
+.notebook .sticky-preview {
+  opacity: 0.62;
+}
 :is(.notebook, .float-layer) .sticky-paper textarea {
   resize: none;
   min-height: 0;

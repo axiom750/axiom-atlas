@@ -21,6 +21,7 @@ The original Directory editor still saves a public lesson immediately. Use **Des
 
 ## Reading and writing
 
+- From the public documentation homepage, choose **Start with Java** or open a topic and select **Course**. Each of the nine courses has four lessons with practice, examples and a final lab. You can continue the study log across topics or take a course independently. The course text is bundled with the frontend so readers can open it while the API is unavailable. Public guides and designer-published pages remain available in their existing tabs.
 - Press Ctrl+K or Cmd+K to find a page, topic or concept. Choose a topic or concept to see related pages, commands and bookmarks. The search index loads on demand and stays in memory.
 - Open **Study desk** to resume reading or find recent pages, drafts, bookmarks and diary entries. Pin frequently used topics in the sidebar. Press Ctrl+\ or Cmd+\ for focus mode.
 - Choose **New page** to write. Type `/` for blocks, select text to format it, or open **Source** for raw Markdown. Tag a concept with `[[Concept]]`. Use **Preview** to review the result and Ctrl+S or Cmd+S to save. Directory, Digest and Cheatsheets use an in-page editor with explicit saving. Notes saves automatically.
@@ -28,7 +29,9 @@ The original Directory editor still saves a public lesson immediately. Use **Des
 
 ## Private diary and images
 
-Open **Notes** and type directly on the lined page. Your diary saves automatically after a short pause. Choose **New diary page** for another dated, numbered page. Drag a lemon, mint, rose or sky sticky from the toolbar onto the paper. Type or paste a reminder, choose a color, drag the tape to move it, or drag a corner to resize it. You can also focus the tape or a corner and use the arrow keys. Notes are private and appear separately from Digest.
+Open **Notes** and type directly on the lined page. Notes waits five seconds after your last edit and spaces automatic writes at least 20 seconds apart while the page stays open. Continuous editing schedules a save after up to a minute when the connection is available. Click **Unsaved** or press Ctrl+S / Cmd+S to save immediately. Moving to another page also saves pending changes. A failed save can be retried from the status button.
+
+Choose **New diary page** for another dated, numbered page. Drag a lemon, mint, rose or sky sticky from the toolbar onto the paper. Type or paste a reminder, choose a color, drag the tape to move it, or drag a corner to resize it. Positions and sizes enter the autosave queue when you drop the sticky. You can also focus the tape or a corner and use the arrow keys. Notes are private and appear separately from Digest.
 
 Diary text wraps beside sticky notes as you move or resize them. On narrow pages the writing continues below when there is too little room beside a sticky. The layout follows your screen width and leaves the saved Markdown intact.
 

@@ -1,7 +1,7 @@
 import { CalendarDays, GripHorizontal, Trash2, Check } from 'lucide-react'
 import { dateLabel, type Sticky } from './api'
 import { createPortal } from 'react-dom'
-import { useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useDecision } from './components/ui'
 export function Stamp({ date, page }: { date: string; page: number }) {
   return (
@@ -161,14 +161,37 @@ export function Stickies({
   const layer = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
   const [front, raise] = useState('')
+  const [preview, showPreview] = useState<{ id: string; patch: Partial<Sticky> } | null>(null)
+  const pending = useRef<typeof preview>(null)
+  const frame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
   function update(id: string, patch: Partial<Sticky>) {
     change(notes.map((n) => (n.id === id ? { ...n, ...patch } : n)))
+  }
+  function previewChange(id: string, patch: Partial<Sticky>) {
+    pending.current = { id, patch }
+    if (frame.current) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0
+      showPreview(pending.current)
+    })
+  }
+  function finishGesture(commit: boolean) {
+    const placement = pending.current
+    pending.current = null
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+    showPreview(null)
+    drag.current = null
+    sizing.current = null
+    if (commit && placement) update(placement.id, placement.patch)
   }
   return (
     <div className="stickies" ref={layer}>
       {dialog}
       {notes.map((n, i) => {
-        const { x, y, width, height } = position(n, i)
+        const moving = preview?.id === n.id
+        const { x, y, width, height } = position(moving ? { ...n, ...preview.patch } : n, i)
         const bounds = () => {
           const limit = layer.current!.clientWidth
           const actual = Math.min(width, limit)
@@ -177,7 +200,7 @@ export function Stickies({
         return (
           <div
             key={n.id}
-            className={'sticky-paper ' + n.color}
+            className={'sticky-paper ' + n.color + (moving ? ' sticky-preview' : '')}
             style={{
               width,
               height,
@@ -209,7 +232,7 @@ export function Stickies({
                 if (!d || d.id !== n.id || !e.currentTarget.hasPointerCapture(e.pointerId)) return
                 const parent = layer.current!.getBoundingClientRect()
                 const width = e.currentTarget.parentElement!.offsetWidth
-                update(n.id, {
+                previewChange(n.id, {
                   x: clamp(
                     (e.clientX - parent.left - d.dx) / Math.max(1, parent.width - width),
                     0,
@@ -218,10 +241,10 @@ export function Stickies({
                   y: Math.round(clamp(e.clientY - parent.top - d.dy, 0, parent.height - 36)),
                 })
               }}
-              onLostPointerCapture={() => {
-                drag.current = null
-              }}
+              onPointerUp={() => finishGesture(true)}
+              onLostPointerCapture={() => finishGesture(false)}
               onKeyDown={(e) => {
+                if (e.key === 'Escape' && drag.current) finishGesture(false)
                 if (!e.key.startsWith('Arrow')) return
                 e.preventDefault()
                 const dx = e.key === 'ArrowLeft' ? -0.04 : e.key === 'ArrowRight' ? 0.04 : 0
@@ -246,15 +269,15 @@ export function Stickies({
                 onPointerMove={(e) => {
                   const initial = sizing.current
                   if (!initial || !e.currentTarget.hasPointerCapture(e.pointerId)) return
-                  update(
+                  previewChange(
                     n.id,
                     resize(initial.box, corner, e.pageX - initial.startX, e.pageY - initial.startY),
                   )
                 }}
-                onLostPointerCapture={() => {
-                  sizing.current = null
-                }}
+                onPointerUp={() => finishGesture(true)}
+                onLostPointerCapture={() => finishGesture(false)}
                 onKeyDown={(e) => {
+                  if (e.key === 'Escape' && sizing.current) finishGesture(false)
                   if (!e.key.startsWith('Arrow')) return
                   e.preventDefault()
                   const step = e.shiftKey ? 1 : 10

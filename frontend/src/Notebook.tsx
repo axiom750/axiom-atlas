@@ -8,6 +8,10 @@ import { useGuard, type LeaveRef } from './Writer'
 import Rich from './Rich'
 import { wrapDiaryText } from './DiaryTextFlow'
 
+const idleDelay = 5_000
+const minimumSaveInterval = 20_000
+const longestWait = 60_000
+
 export default function Notebook({
   entry,
   nextPage,
@@ -39,45 +43,56 @@ export default function Notebook({
   const revision = useRef(entry?.revision)
   const timer = useRef<number | undefined>(undefined)
   const saving = useRef<Promise<boolean> | null>(null)
+  const firstEdit = useRef<number | null>(null)
+  const lastEdit = useRef(0)
+  const lastWrite = useRef(0)
   const pendingDelete = useRef(false)
   const [deleting, setDeleting] = useState(false)
   const onSaved = useRef(saved)
   onSaved.current = saved
 
   // One writer per open page. A POST must finish before subsequent edits can PUT its ID.
-  async function drain() {
+  async function saveSnapshot() {
+    if (latest.current === stored.current || pendingDelete.current) return true
+    const snapshot = latest.current
     try {
-      while (latest.current !== stored.current && !pendingDelete.current) {
-        const snapshot = latest.current
-        const notes = snapshot.notes
-        const body = diaryBody(snapshot.body, notes)
-        if (!id.current && !body.trim() && !snapshot.title.trim()) {
-          setStatus('New page')
-          return true
-        }
-        const tags = [diaryTag(stamp.date, stamp.page), snapshot.tags].filter(Boolean).join(',')
-        if (tags.length > 300 || body.length > 200000)
-          throw Error('Shorten tags or page content to save this note.')
-        setStatus('Saving')
-        const page = await api<Entry>(
-          '/library' + (id.current ? '/' + id.current : ''),
-          id.current ? 'PUT' : 'POST',
-          {
-            revision: revision.current,
-            section: 'digest',
-            published: false,
-            title: snapshot.title.trim() || 'Notes for ' + stamp.date,
-            topic: snapshot.topic.trim() || 'Journal',
-            tags,
-            body: body.trim() ? body : '<!--atlas-empty-->',
-          },
-        )
-        id.current = page.id
-        revision.current = page.revision
+      const notes = snapshot.notes
+      const body = diaryBody(snapshot.body, notes)
+      if (!id.current && !body.trim() && !snapshot.title.trim()) {
         stored.current = snapshot
-        onSaved.current(page)
+        firstEdit.current = null
+        setStatus('New page')
+        return true
       }
-      setStatus('Saved')
+      const tags = [diaryTag(stamp.date, stamp.page), snapshot.tags].filter(Boolean).join(',')
+      if (tags.length > 300 || body.length > 200000)
+        throw Error('Shorten tags or page content to save this note.')
+      lastWrite.current = Date.now()
+      firstEdit.current = null
+      setStatus('Saving')
+      const page = await api<Entry>(
+        '/library' + (id.current ? '/' + id.current : ''),
+        id.current ? 'PUT' : 'POST',
+        {
+          revision: revision.current,
+          section: 'digest',
+          published: false,
+          title: snapshot.title.trim() || 'Notes for ' + stamp.date,
+          topic: snapshot.topic.trim() || 'Journal',
+          tags,
+          body: body.trim() ? body : '<!--atlas-empty-->',
+        },
+      )
+      id.current = page.id
+      revision.current = page.revision
+      stored.current = snapshot
+      onSaved.current(page)
+      if (latest.current === snapshot) {
+        firstEdit.current = null
+        setStatus('Saved')
+      } else {
+        setStatus('Unsaved')
+      }
       return true
     } catch (error) {
       setStatus('Retry save')
@@ -85,28 +100,52 @@ export default function Notebook({
       return false
     }
   }
-  function flush() {
+  function scheduleSave() {
     clearTimeout(timer.current)
-    if (!saving.current)
-      saving.current = drain().finally(() => {
+    if (saving.current || pendingDelete.current || firstEdit.current === null) return
+    const due = Math.max(
+      lastWrite.current + minimumSaveInterval,
+      Math.min(lastEdit.current + idleDelay, firstEdit.current + longestWait),
+    )
+    timer.current = window.setTimeout(() => void saveOnce(), Math.max(0, due - Date.now()))
+  }
+  function saveOnce() {
+    if (!saving.current) {
+      saving.current = saveSnapshot().then((ok) => {
         saving.current = null
+        if (ok) scheduleSave()
+        return ok
       })
+    }
     return saving.current
+  }
+  async function flush() {
+    clearTimeout(timer.current)
+    while (latest.current !== stored.current && !pendingDelete.current) {
+      if (!(await saveOnce())) return false
+      clearTimeout(timer.current)
+    }
+    return true
   }
   function change(patch: Partial<typeof draft>) {
     if (pendingDelete.current) return
     latest.current = { ...latest.current, ...patch }
     setDraft(latest.current)
     setStatus('Unsaved')
-    clearTimeout(timer.current)
-    timer.current = window.setTimeout(flush, 650)
+    lastEdit.current = Date.now()
+    firstEdit.current ??= lastEdit.current
+    scheduleSave()
   }
   useGuard(() => {
     if (!dialog) void flush()
   })
+  const stickyGeometry = JSON.stringify(
+    draft.notes.map(({ id, x, y, width, height }) => [id, x, y, width, height]),
+  )
+  const hasNotes = draft.notes.length > 0
   useLayoutEffect(() => {
     const page = paper.current!
-    if (mode !== 'write' || !draft.notes.length) {
+    if (mode !== 'write' || !hasNotes) {
       page.style.removeProperty('--diary-wrap-height')
       return
     }
@@ -124,19 +163,21 @@ export default function Notebook({
       observer.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [draft.notes, mode])
+  }, [stickyGeometry, hasNotes, mode])
   useLayoutEffect(() => {
     leave.current = async (run) => {
       if (!pendingDelete.current && (await flush())) run()
     }
-    const hide = () => {
-      if (document.hidden) void flush()
+    const warn = (event: BeforeUnloadEvent) => {
+      if (latest.current === stored.current || pendingDelete.current) return
+      event.preventDefault()
+      event.returnValue = true
     }
-    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('beforeunload', warn)
     return () => {
       leave.current = null
       clearTimeout(timer.current)
-      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('beforeunload', warn)
     }
   }, [])
   function remove() {
@@ -169,7 +210,8 @@ export default function Notebook({
         <button
           className="sync"
           onClick={() => void flush()}
-          disabled={status !== 'Retry save'}
+          disabled={status !== 'Retry save' && status !== 'Unsaved'}
+          title={status === 'Unsaved' ? 'Save now (Ctrl+S or Cmd+S)' : undefined}
           aria-live="polite"
         >
           {status === 'Saved' ? (

@@ -186,6 +186,35 @@ try {
     .poll(() => p.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390)
   await p.setViewportSize({ width: 1440, height: 970 })
+  await p.getByRole('link', { name: 'All topics' }).click()
+  await p.getByRole('link', { name: 'Start with Java' }).click()
+  await title('Run your first Java program')
+  await expect(p.locator('.course-index a')).toHaveCount(4)
+  await expect(p.locator('.course-lesson')).toContainText('javac StudyLog.java')
+  await p.locator('.course-index a').nth(1).click()
+  await title('Values, conditions and methods')
+  await p.reload()
+  await title('Values, conditions and methods')
+  const courseCheck = await ctx.newPage()
+  await courseCheck.route('**/api/learn', (route) => route.abort())
+  for (const [topic, heading] of [
+    ['Java', 'Run your first Java program'],
+    ['Git', 'Track a project from the first commit'],
+    ['Maven', 'Create a Maven Java project'],
+    ['Gradle', 'Start a Gradle project and run the wrapper'],
+    ['Spring', 'Build a dependency graph'],
+    ['Spring Boot', 'Run your first HTTP endpoint'],
+    ['Docker', 'Run an image and inspect a container'],
+    ['GitHub', 'Share a project on GitHub'],
+    ['GitLab', 'Create a project and open a merge request'],
+  ]) {
+    await courseCheck.goto(base + '/?' + new URLSearchParams({ topic, tab: 'Course' }))
+    await expect(courseCheck.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+    await expect(courseCheck.locator('.course-index a')).toHaveCount(4)
+    await courseCheck.locator('.course-index a').last().click()
+    await expect(courseCheck.locator('.course-lesson')).toContainText('Check your work')
+  }
+  await courseCheck.close()
   console.log('Reader, copy, topic digest, focus and mobile passed')
   expect(publicRequests.every((path) => path.startsWith('/api/learn'))).toBe(true)
   let releaseSession
@@ -476,9 +505,31 @@ try {
   await p.locator('main .notebook').waitFor()
   await expect(p.getByRole('dialog')).toHaveCount(0)
   await expect(btn('Edit')).toHaveCount(0)
+  const diaryWrites = []
+  const trackDiaryWrites = (request) => {
+    if (
+      new URL(request.url()).pathname.startsWith('/api/library') &&
+      ['POST', 'PUT'].includes(request.method())
+    )
+      diaryWrites.push(Date.now())
+  }
+  p.on('request', trackDiaryWrites)
   await p.getByPlaceholder('Untitled').fill('Field diary')
   await p.locator('.tiptap').click()
+  const beganTyping = Date.now()
   await p.keyboard.type('Today I learned about git.')
+  await wait(1_100)
+  expect(diaryWrites).toHaveLength(0)
+  await expect(p.locator('.sync')).toHaveText('Saved', { timeout: 10_000 })
+  expect(diaryWrites).toHaveLength(1)
+  expect(diaryWrites[0] - beganTyping).toBeGreaterThanOrEqual(4_900)
+  await p.keyboard.type(' I practiced a branch.')
+  await wait(5_400)
+  expect(diaryWrites).toHaveLength(1)
+  await p.keyboard.press('Control+s')
+  await expect(p.locator('.sync')).toHaveText('Saved')
+  expect(diaryWrites).toHaveLength(2)
+  p.off('request', trackDiaryWrites)
   for (const color of ['lemon', 'mint', 'rose', 'sky'])
     await expect(btn('Drag ' + color + ' sticky onto the page')).toBeVisible()
   const pad = btn('Drag rose sticky onto the page')
@@ -542,6 +593,7 @@ try {
   await btn('Move image').press('ArrowDown')
   const placed = await photoBox()
   expect(placed[1]).toBe(smaller[1] + 10)
+  await p.keyboard.press('Control+s')
   await expect(p.locator('.sync')).toHaveText('Saved')
   await p.reload()
   await expect(p.locator('.notebook .page-title')).toHaveValue('Field diary')
@@ -569,6 +621,7 @@ try {
   await photo.hover()
   await btn('Resize image se').press('ArrowLeft')
   await moveControl('Resize image se', -180, -32)
+  await p.keyboard.press('Control+s')
   await expect(p.locator('.sync')).toHaveText('Saved')
   await p.evaluate(() => window.scrollTo(0, 0))
   await photo.hover()
@@ -577,6 +630,7 @@ try {
   await expect(p.locator('.diary img')).toHaveAttribute('alt', 'Reading view')
   await pad.dragTo(paper, { targetPosition: { x: 115, y: 340 } })
   await p.getByLabel('Sticky note', { exact: true }).last().fill('Remember this')
+  await p.keyboard.press('Control+s')
   await expect(p.locator('.sync')).toHaveText('Saved')
   await expect(p.locator('.diary .sticky-paper')).toHaveCount(2)
   await expect(p.locator('.diary img')).toHaveAttribute('alt', 'Reading view')
@@ -617,6 +671,7 @@ try {
   await expect(p.locator('.stamp')).toContainText('Page 02')
   await p.locator('.tiptap').click()
   await p.keyboard.type('Second page')
+  await p.keyboard.press('Control+s')
   await expect(p.locator('.sync')).toHaveText('Saved')
   await p.locator('.page-tree button').filter({ hasText: 'Field diary' }).click()
   await expect(p.locator('.tiptap')).toContainText('More text.')

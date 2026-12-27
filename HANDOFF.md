@@ -1,5 +1,12 @@
 # AxiomAtlas handoff
 
+## Diary save cadence and public courses
+
+- The diary combines edits after five seconds of inactivity and starts automatic writes at least 20 seconds apart per open note. Continuous typing schedules an attempt after one minute. Explicit saves and in-app navigation can flush immediately. Failed saves offer a manual retry. Closing a tab with unsaved edits requests a browser warning.
+- Sticky moves and resizes preview locally once per frame and commit on release. The editor recalculates wrapping when sticky geometry changes. Editing a sticky's text leaves the wrapping geometry alone.
+- The public reader links to 36 original lessons across Java, Git, Maven, Gradle, Spring, Spring Boot, Docker, GitHub and GitLab. Markdown lives in `frontend/src/lessons` with links to official references. A course URL loads the lesson bundle without fetching the public feed. Existing public guides and custom overviews still come from the API.
+- The production frontend build and Chrome workflow passed. The workflow checks delayed and manual saves, sticky positioning, course navigation and all nine opening and final lessons with the public API blocked. An additional 390-pixel viewport check confirmed the course renders without horizontal overflow and does not send an API request. The Java starter and collections examples produced their expected output with the local JDK.
+
 ## Render deployment and loader
 
 - The root Dockerfile builds and bundles the frontend with Spring Boot. The production profile reads Render's `PORT`, falling back to 8081. The Docker build context includes source and build files only.

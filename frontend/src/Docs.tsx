@@ -1,7 +1,7 @@
 import { ReaderTools } from './ReaderTools'
 import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
-import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent } from 'react'
+import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent, lazy, Suspense } from 'react'
 import { Command } from 'cmdk'
 import { Search, ArrowRight, ChevronRight, Maximize2, Minimize2, BookOpen } from 'lucide-react'
 import { Canvas, Icon } from './Canvas'
@@ -9,8 +9,10 @@ import { api, readBlocks, type Row, type Entry } from './api'
 import { catalog, key, placementFor } from './topics'
 import { Markdown, Blocks, Code } from './Reading'
 import { Modal } from './components/ui'
+import { courseHref, courseOrder } from './courses'
 import './docs.css'
 
+const CourseReader = lazy(() => import('./CourseReader'))
 function routes(home: string) {
   return {
     topicUrl: (name: string) => home + '?topic=' + encodeURIComponent(name),
@@ -168,15 +170,30 @@ export default function Docs({
   const [feed, set] = useState<Row[]>([])
   const rows = draft ? [draft, ...feed.filter((r) => r.id !== draft.id)] : feed
   const [status, message] = useState<string | null>(draft ? '' : null)
+  const [feedLoaded, markFeedLoaded] = useState(false)
   const [search, find] = useState<string | null>(null)
   const [focus, expand] = useState(false)
+  const readingBuiltInCourse =
+    !draft &&
+    !params.has('entry') &&
+    params.get('tab') === 'Course' &&
+    courseOrder.some((topic) => key(topic) === key(params.get('topic') || ''))
   useEffect(() => {
-    api<Row[]>('/learn')
+    if (readingBuiltInCourse || feedLoaded) return
+    const controller = new AbortController()
+    api<Row[]>('/learn', 'GET', undefined, controller.signal)
       .then((data) => {
+        if (controller.signal.aborted) return
         set(data)
+        markFeedLoaded(true)
         message('')
       })
-      .catch((e) => message(e.message))
+      .catch((e) => {
+        if (!controller.signal.aborted) message(e.message)
+      })
+    return () => controller.abort()
+  }, [readingBuiltInCourse, feedLoaded])
+  useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -245,6 +262,8 @@ export default function Docs({
   }
   const { id, lesson, topic, guides, cursor, tab, current, overview, examples, name } =
     resolve(params)
+  const hasCourse = !designer && !draft && courseOrder.some((name) => name === topic?.name)
+  const showingCourse = hasCourse && !lesson && tab === 'Course'
   const pending = useRef<AbortController | null>(null)
   async function visit(href: string, push = true) {
     pending.current?.abort()
@@ -338,6 +357,9 @@ export default function Docs({
                 <small>DEVELOPER LIBRARY</small>
                 <h1>Documentation</h1>
                 <p>Explore the stack, from your first line of Java to your next deployment.</p>
+                <a className="course-start" href={courseHref('Java')}>
+                  Start with Java <ArrowRight />
+                </a>
               </div>
               <svg aria-hidden="true" viewBox="0 0 420 230" fill="none">
                 <defs>
@@ -418,7 +440,7 @@ export default function Docs({
             )}
           </div>
         </>
-      ) : status === null ? (
+      ) : status === null && !showingCourse ? (
         <Loader />
       ) : !topic ? (
         <div className="doc-wrap doc-home">
@@ -460,6 +482,7 @@ export default function Docs({
             <div className="doc-tabs">
               {[
                 'Overview',
+                ...(hasCourse ? ['Course'] : []),
                 'Guides',
                 ...(designer || examples || topic.sample ? ['Examples'] : []),
               ].map((label) => (
@@ -472,7 +495,11 @@ export default function Docs({
                 </a>
               ))}
             </div>
-            {status ? (
+            {showingCourse ? (
+              <Suspense fallback={<Loader />}>
+                <CourseReader topic={topic.name} selected={params.get('lesson')} />
+              </Suspense>
+            ) : status ? (
               <p>{status}</p>
             ) : current ? (
               <>
@@ -520,6 +547,11 @@ export default function Docs({
             ) : (
               <>
                 {tab !== 'Guides' && <p className="doc-intro">{topic.intro}</p>}
+                {hasCourse && tab !== 'Guides' && (
+                  <a className="course-start" href={courseHref(topic.name)}>
+                    Start the {topic.name} course <ArrowRight />
+                  </a>
+                )}
                 <h2>{tab === 'Guides' ? 'All guides' : 'Start reading'}</h2>
                 {guides.length ? (
                   guides.map((r) => (

@@ -1,0 +1,101 @@
+import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react'
+import { courseHref, courseOrder } from './courses'
+import { Markdown } from './Reading'
+import { ReaderTools } from './ReaderTools'
+import java from './lessons/java.md?raw'
+import git from './lessons/git.md?raw'
+import maven from './lessons/maven.md?raw'
+import gradle from './lessons/gradle.md?raw'
+import spring from './lessons/spring.md?raw'
+import boot from './lessons/spring-boot.md?raw'
+import docker from './lessons/docker.md?raw'
+import github from './lessons/github.md?raw'
+import gitlab from './lessons/gitlab.md?raw'
+
+const content: Record<(typeof courseOrder)[number], string> = {
+  Java: java,
+  Git: git,
+  Maven: maven,
+  Gradle: gradle,
+  Spring: spring,
+  'Spring Boot': boot,
+  Docker: docker,
+  GitHub: github,
+  GitLab: gitlab,
+}
+const courses = Object.fromEntries(
+  courseOrder.map((topic) => [
+    topic,
+    content[topic]
+      .trim()
+      .split(/^# /m)
+      .filter(Boolean)
+      .map((section) => {
+        const end = section.indexOf('\n')
+        const [id, title] = section.slice(0, end).trim().split(' | ')
+        return { id, title, body: section.slice(end + 1).trim() }
+      }),
+  ]),
+)
+
+export default function CourseReader({
+  topic,
+  selected,
+}: {
+  topic: string
+  selected: string | null
+}) {
+  const lessons = courses[topic]
+  const index = selected ? lessons.findIndex(({ id }) => id === selected) : 0
+  const lesson = lessons[index]
+  const previous = lessons[index - 1]
+  const next = lessons[index + 1]
+  const nextTopic = courseOrder[courseOrder.findIndex((name) => name === topic) + 1]
+  return (
+    <div className="course">
+      <nav className="course-index" aria-label={topic + ' course lessons'}>
+        {lessons.map(({ id, title }, i) => (
+          <a
+            key={id}
+            href={courseHref(topic, id)}
+            aria-current={lesson?.id === id ? 'page' : undefined}
+          >
+            <span>{i + 1}</span>
+            {title}
+          </a>
+        ))}
+      </nav>
+      {lesson ? (
+        <>
+          <div className="prose course-lesson" key={lesson.id}>
+            <h2>{lesson.title}</h2>
+            <ReaderTools />
+            <Markdown body={lesson.body} />
+          </div>
+          <div className="doc-pager">
+            {previous && (
+              <a href={courseHref(topic, previous.id)}>
+                <ArrowLeft /> {previous.title}
+              </a>
+            )}
+            {next ? (
+              <a href={courseHref(topic, next.id)}>
+                {next.title} <ArrowRight />
+              </a>
+            ) : (
+              nextTopic && (
+                <a href={courseHref(nextTopic)}>
+                  Continue with {nextTopic} <ArrowRight />
+                </a>
+              )
+            )}
+          </div>
+        </>
+      ) : (
+        <p>
+          Choose a lesson from the course above. <BookOpen />
+        </p>
+      )}
+    </div>
+  )
+}
