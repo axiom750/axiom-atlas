@@ -10,7 +10,7 @@ export type Block = {
   id: string
   type: string
   label: string
-  settings?: {
+  settings?: import('./SectionStyle').SectionStyle & {
     variant?: string
     span?: 'full' | 'half'
     placeholder?: string
@@ -35,6 +35,8 @@ export type Row = {
   published: boolean
   bookmarked?: boolean
   diary?: { date: string; page: number }
+  revision?: number
+  has_draft?: boolean
   updated_at: string
 }
 export type Entry = Row & {
@@ -138,9 +140,10 @@ export async function api<T = void>(
     body: form ? data : JSON.stringify(data),
   })
   if (res.status === 401 && path !== '/auth/login') {
-    location.replace('/')
-    throw Error('Session expired')
+    throw Error('Session expired. Sign in again in another tab, then retry this action.')
   }
+  if (res.status === 409)
+    throw Error('Another editor saved a newer revision. Copy your changes before reloading.')
   if (!res.ok)
     throw Error(
       res.status === 401
@@ -157,7 +160,7 @@ export async function api<T = void>(
     return (Array.isArray(payload) ? payload.map(decode) : decode(payload)) as T
   return payload
 }
-export function route(section: Section, id?: string, digest?: string) {
+export function route(section: Section, id?: string, digest?: string, bookmarks?: boolean) {
   if (digest && !location.pathname.startsWith('/admin')) {
     dispatchEvent(new CustomEvent('docs-search', { detail: digest }))
     return
@@ -165,9 +168,7 @@ export function route(section: Section, id?: string, digest?: string) {
   const q = new URLSearchParams({ section })
   if (id) q.set('entry', id)
   if (digest) q.set('digest', digest)
-  history.pushState(null, '', location.pathname + '?' + q)
-  dispatchEvent(new Event('atlas-route'))
-  window.scrollTo(0, 0)
+  dispatchEvent(new CustomEvent('atlas-route', { detail: { query: q, bookmarks } }))
 }
 export const readBlocks = (json?: string): Block[] => JSON.parse(json || '[]')
 export const defaults = (blocks: Block[]): Values =>

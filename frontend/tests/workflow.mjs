@@ -30,7 +30,11 @@ const backend = spawn(
   {
     windowsHide: true,
     stdio: 'ignore',
-    env: { ...process.env, ADMIN_USERNAME: 'test-editor', ADMIN_PASSWORD: secret },
+    env: {
+      ...process.env,
+      ADMIN_USERNAME: 'test-editor',
+      ADMIN_PASSWORD: secret,
+    },
   },
 )
 let browser, vite
@@ -86,6 +90,13 @@ try {
     const path = new URL(r.url()).pathname
     if (path.startsWith('/api/')) publicRequests.push(path)
   })
+  await p.addInitScript(() => {
+    window.atlasShift = 0
+    new PerformanceObserver((list) => {
+      for (const item of list.getEntries())
+        if (!item.hadRecentInput) window.atlasShift += item.value
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
   await p.goto(base)
   await title('Documentation')
   for (const name of [
@@ -103,18 +114,60 @@ try {
   await expect(p.locator('body')).not.toContainText(
     /sign in|admin|digest|cheatsheets|notes|template studio/i,
   )
+  await p.locator('.recent-docs a').first().waitFor()
+  await p.evaluate(() => document.fonts.ready)
+  console.log(
+    'Documentation FCP in ms',
+    await p.evaluate(() =>
+      Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime || 0),
+    ),
+  )
   await p.screenshot({ path: 'test-results/docs.png' })
+  console.log('Homepage layout shift before resizing', await p.evaluate(() => window.atlasShift))
+  for (const width of [1920, 1440, 1366, 1024, 768, 390, 360]) {
+    await p.setViewportSize({ width, height: 900 })
+    await expect
+      .poll(() => p.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+  }
+  const mode = (name) => p.getByRole('radio', { name, exact: true }).check()
+  await expect(p.getByRole('button', { name: /appearance/i })).toHaveCount(0)
+  await mode('Dark')
+  await expect(p.locator('html')).toHaveClass(/dark/)
+  await p.setViewportSize({ width: 1440, height: 970 })
+  await p.screenshot({ path: 'test-results/docs-dark.png' })
+  const second = await ctx.newPage()
+  await second.goto(base)
+  await expect(second.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await mode('Light')
+  await expect(second.getByRole('radio', { name: 'Light' })).toBeChecked()
+  await second.close()
+  await mode('Dark')
+  await p.reload()
+  await title('Documentation')
+  await expect(p.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await mode('System')
+  await p.emulateMedia({ colorScheme: 'light' })
+  await expect(p.locator('html')).not.toHaveClass(/dark/)
+  await p.emulateMedia({ colorScheme: 'dark' })
+  await expect(p.locator('html')).toHaveClass(/dark/)
+  await mode('Light')
+  await expect(p.locator('html')).not.toHaveClass(/dark/)
+  await p.emulateMedia({ colorScheme: 'light' })
   await p.setViewportSize({ width: 390, height: 844 })
   await expect
     .poll(() => p.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390)
   await p.setViewportSize({ width: 1440, height: 970 })
+  const firstDocument = await p.evaluate(() => performance.timeOrigin)
   await p.getByRole('heading', { name: 'Spring Boot', exact: true }).click()
   await p.getByRole('link', { name: 'Examples', exact: true }).click()
   await expect(p.locator('article pre')).toContainText('GreetingController')
+  expect(await p.evaluate(() => performance.timeOrigin)).toBe(firstDocument)
   await p.goto(base + '/?entry=doc-0')
   await title('Reading commit history')
   await p.evaluate(() => document.fonts.ready)
+  await expect(p.locator('.reader-outline')).toContainText('Practical notes')
   await p.screenshot({ path: 'test-results/reader.png' })
   await click('Copy')
   await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toContain('git log')
@@ -135,11 +188,58 @@ try {
   await p.setViewportSize({ width: 1440, height: 970 })
   console.log('Reader, copy, topic digest, focus and mobile passed')
   expect(publicRequests.every((path) => path.startsWith('/api/learn'))).toBe(true)
+  let releaseSession
+  const sessionGate = new Promise((resolve) => {
+    releaseSession = resolve
+  })
+  await p.route(
+    '**/api/auth/me',
+    async (request) => {
+      await sessionGate
+      await request.continue()
+    },
+    { times: 1 },
+  )
   await p.goto(base + '/admin')
+  const loader = p.locator('.atlas-loader.page-loader')
+  await expect(loader).toBeVisible()
+  await expect(loader).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(loader).toHaveCSS('box-shadow', 'none')
+  await expect(loader.locator('svg')).toHaveCSS('animation-name', 'atlas-spin')
+  for (const [width, height] of [
+    [1440, 970],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await expect
+      .poll(() => loader.boundingBox())
+      .toEqual({
+        x: (width - 28) / 2,
+        y: (height - 28) / 2,
+        width: 28,
+        height: 28,
+      })
+  }
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(loader.locator('svg')).toHaveCSS('animation-name', 'none')
+  await p.screenshot({ path: 'test-results/loader.png' })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await p.setViewportSize({ width: 1440, height: 970 })
+  releaseSession()
   await p.getByLabel('Username').fill('test-editor')
+  await expect(loader).toHaveCount(0)
   await p.getByLabel('Password').fill(secret)
   await click('Sign in')
   await title('Reading commit history')
+  await click('Study desk')
+  await title('Study desk')
+  await expect(p.locator('.desk-grid')).toContainText('Reading commit history')
+  await mode('Dark')
+  await p.screenshot({ path: 'test-results/study-desk.png' })
+  await p.reload()
+  await title('Reading commit history')
+  await expect(p.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await mode('Light')
   await p.locator('a[href="/admin/design"]').click()
   await p.getByRole('link', { name: 'New document' }).click()
   await p.getByLabel('Document title').fill('A visual guide')
@@ -184,7 +284,9 @@ try {
     const box = await cell.boundingBox()
     await p.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2)
     await p.mouse.down()
-    await p.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 12 })
+    await p.mouse.move(box.x + box.width * x, box.y + box.height * y, {
+      steps: 12,
+    })
     await expect(p.locator('.part-ghost')).toHaveText(new RegExp(target))
     if (cancel) await p.keyboard.press('Escape')
     await p.mouse.up()
@@ -209,6 +311,12 @@ try {
   await p.getByPlaceholder('Display title').fill('Further reading')
   await p.getByTitle('Add Video').click()
   await p.getByLabel('Reference URL').fill('https://example.org/watch')
+  await click('More blocks')
+  await p.getByRole('menuitem', { name: 'Callout' }).click()
+  await p.getByLabel('Section content').fill('Production tip')
+  await p.locator('.part-properties summary').click()
+  await choose('Section tint', 'Accent')
+  await p.getByLabel('Border', { exact: true }).check()
   await p.getByTitle('Add Image', { exact: true }).click()
   await p.locator('.part-form input[type=file]').setInputFiles('test-results/mobile.png')
   await p.getByLabel('Image description').fill('Concept map')
@@ -223,6 +331,11 @@ try {
   await p.reload()
   await expect(p.locator('.designer')).toHaveAttribute('data-dock', 'Right')
   await click('Visitor preview')
+  await choose('Preview size', 'Mobile')
+  await expect
+    .poll(() => p.locator('.preview-surface').evaluate((el) => el.scrollWidth))
+    .toBeLessThanOrEqual(390)
+  await choose('Preview size', 'Desktop')
   await expect(p.locator('.posted-note.sky')).toContainText('Remember this')
   await expect(p.locator('.doc-canvas img')).toHaveAttribute('alt', 'Concept map')
   await click('Publish')
@@ -230,11 +343,31 @@ try {
   await designGuest.reload()
   await expect(designGuest.locator('.doc-canvas')).toContainText('Read this first')
   await expect(designGuest.locator('.reference-card')).toHaveCount(2)
+  await expect(designGuest.locator('.doc-part').filter({ hasText: 'Production tip' })).toHaveCSS(
+    'border-top-width',
+    '1px',
+  )
   await click('Edit page')
   await p.locator('.doc-part').first().getByRole('button', { name: 'Edit', exact: true }).click()
-  await p.locator('.part-form .tiptap').fill('Unpublished revision')
+  await p.locator('.part-form .tiptap').evaluate((node) => {
+    window.inputPaint = []
+    node.addEventListener('input', () => {
+      const start = performance.now()
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => window.inputPaint.push(performance.now() - start)),
+      )
+    })
+  })
+  await p.locator('.part-form .tiptap').fill('Unpublished')
+  await p.keyboard.press('End')
+  await p.keyboard.type(' revision', { delay: 30 })
   await p.screenshot({ path: 'test-results/design.png' })
-  await click('Save draft')
+  console.log(
+    'Input to second frame median ms',
+    await p.evaluate(() =>
+      Math.round(window.inputPaint.sort((a, b) => a - b)[Math.floor(window.inputPaint.length / 2)]),
+    ),
+  )
   await expect(p.locator('.design-bar small')).toHaveText('Draft saved')
   await designGuest.reload()
   await expect(designGuest.locator('.doc-canvas')).toContainText('Read this first')
@@ -244,6 +377,7 @@ try {
   await expect(p.locator('.design-bar small')).toHaveText('Published')
   await designGuest.reload()
   await expect(designGuest.locator('.doc-canvas')).toContainText('Unpublished revision')
+  const designSession = await p.evaluate(() => performance.timeOrigin)
   async function designTab(name) {
     const link = p.locator('.doc-tabs').getByRole('link', { name, exact: true })
     await expect(link).toHaveAttribute('href', /^\/admin\/design\?/)
@@ -252,6 +386,7 @@ try {
     await expect(p.getByLabel('Document topic')).toHaveValue('Java')
     await expect(btn('Save draft')).toBeVisible()
     expect(new URL(p.url()).pathname).toBe('/admin/design')
+    expect(await p.evaluate(() => performance.timeOrigin)).toBe(designSession)
   }
   await designTab('Overview')
   await p.locator('.part-form .tiptap').fill('Private Java overview')
@@ -260,6 +395,10 @@ try {
   await designTab('Guides')
   await expect(p.getByLabel('Document title')).toHaveValue('A visual guide')
   await designTab('Overview')
+  await expect(p.locator('.doc-canvas')).toContainText('Private Java overview')
+  await p.goBack()
+  await expect(p.getByLabel('Document title')).toHaveValue('A visual guide')
+  await p.goForward()
   await expect(p.locator('.doc-canvas')).toContainText('Private Java overview')
   await designGuest.goto(base + '/?topic=Java')
   await expect(designGuest.locator('.doc-intro')).toBeVisible()
@@ -303,7 +442,7 @@ try {
   await p.goBack()
   await title('Browser note')
   const privateUrl = p.url()
-  await p.locator('.account button').last().click()
+  await mode('Dark')
   await expect(p.locator('html')).toHaveClass(/dark/)
   await wait(260)
   await p.setViewportSize({ width: 1320, height: 710 })
@@ -314,7 +453,7 @@ try {
   await p.setViewportSize({ width: 1440, height: 970 })
   await expect(p.locator('.page-tree .reading')).toHaveText('Browser note')
   await p.screenshot({ path: 'test-results/dark.png' })
-  await p.locator('.account button').last().click()
+  await mode('Light')
   const visitor = await browser.newPage()
   await visitor.goto(privateUrl.replace('/admin?', '/?'))
   await visitor.getByText('Page unavailable', { exact: true }).waitFor()
@@ -375,6 +514,34 @@ try {
   await p.getByLabel('Image description').fill('Reading view')
   await click('Insert image')
   await expect(p.locator('.tiptap img')).toHaveCount(1)
+  const photo = p.locator('.note-photo')
+  const photoBox = () =>
+    photo.evaluate((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight])
+  await expect(photo).toHaveClass(/floating/)
+  await p.locator('.tiptap img').evaluate((img) => img.decode())
+  const beforeMove = await photoBox()
+  async function moveControl(name, dx, dy) {
+    const control = btn(name)
+    await control.scrollIntoViewIfNeeded()
+    const b = await control.boundingBox()
+    const x = b.x + b.width / 2,
+      y = b.y + b.height / 2
+    await p.mouse.move(x, y)
+    await p.mouse.down()
+    await p.mouse.move(x + dx, y + dy, { steps: 8 })
+    await p.mouse.up()
+  }
+  await moveControl('Move image', 46, 65)
+  const dragged = await photoBox()
+  expect(dragged[1]).toBeGreaterThan(beforeMove[1] + 50)
+  expect(dragged[0]).toBeGreaterThan(beforeMove[0] + 35)
+  await moveControl('Resize image se', -72, -50)
+  const smaller = await photoBox()
+  expect(smaller[2]).toBeLessThan(dragged[2] - 60)
+  expect(Math.abs(smaller[2] / smaller[3] - dragged[2] / dragged[3])).toBeLessThan(0.01)
+  await btn('Move image').press('ArrowDown')
+  const placed = await photoBox()
+  expect(placed[1]).toBe(smaller[1] + 10)
   await expect(p.locator('.sync')).toHaveText('Saved')
   await p.reload()
   await expect(p.locator('.notebook .page-title')).toHaveValue('Field diary')
@@ -389,6 +556,23 @@ try {
   ).toContain('repeating-linear-gradient')
   expect(await size()).toEqual(resized)
   await expect(p.locator('.diary .stamp')).toContainText('Page 01')
+  await p.locator('.tiptap img').evaluate((img) => img.decode())
+  expect(await photoBox()).toEqual(placed)
+  await p.setViewportSize({ width: 390, height: 844 })
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await p.setViewportSize({ width: 1440, height: 970 })
+  await photo.hover()
+  await click('Return image to text')
+  await expect(photo).not.toHaveClass(/floating/)
+  await btn('Move image').press('ArrowRight')
+  await expect(photo).toHaveClass(/floating/)
+  await photo.hover()
+  await btn('Resize image se').press('ArrowLeft')
+  await moveControl('Resize image se', -180, -32)
+  await expect(p.locator('.sync')).toHaveText('Saved')
+  await p.evaluate(() => window.scrollTo(0, 0))
+  await photo.hover()
+  await p.screenshot({ path: 'test-results/diary-photo.png' })
   await expect(p.locator('.diary .mint textarea')).toHaveValue('Review the diagram')
   await expect(p.locator('.diary img')).toHaveAttribute('alt', 'Reading view')
   await pad.dragTo(paper, { targetPosition: { x: 115, y: 340 } })
@@ -406,7 +590,24 @@ try {
   expect((await guest.request.get(base + '/api/learn/' + pageId)).status()).toBe(404)
   await guest.close()
   console.log('Diary, sticky and image persisted privately')
+  let releasePage
+  const delayed = new Promise((resolve) => {
+    releasePage = resolve
+  })
+  await p.route(
+    '**/api/library/*',
+    async (route) => {
+      await delayed
+      await route.continue()
+    },
+    { times: 1 },
+  )
   await click('Directory')
+  await wait(160)
+  await expect(p.locator('.diary .stamp')).toBeVisible()
+  await expect(p.locator('.workspace')).not.toContainText('Loading…')
+  releasePage()
+  await title('Browser note')
   await click('Notes')
   await expect(p.locator('.diary .sticky-paper')).toHaveCount(2)
   await p.locator('.tiptap').click({ position: { x: 24, y: 14 } })
@@ -420,6 +621,7 @@ try {
   await p.locator('.page-tree button').filter({ hasText: 'Field diary' }).click()
   await expect(p.locator('.tiptap')).toContainText('More text.')
   await click('Directory')
+  await title('Browser note')
   await click('Template Studio')
   await expect(p.getByRole('dialog')).toHaveCount(0)
   await p.getByPlaceholder('Template name').fill('Reference')

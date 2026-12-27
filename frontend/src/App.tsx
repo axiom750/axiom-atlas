@@ -1,3 +1,5 @@
+import { ThemeSwitch } from './Theme'
+import { Loader } from './components/Loader'
 import { Canvas } from './Canvas'
 import type { LeaveRef } from './Writer'
 const Notebook = lazy(() => import('./Notebook'))
@@ -5,7 +7,16 @@ import { cleanText } from './api'
 import { BookHeart, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Layers3, ChevronsDownUp, ChevronsUpDown, LayoutTemplate, SquarePen } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState, useRef } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useEffectEvent,
+  useState,
+  useRef,
+  startTransition,
+} from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Search,
@@ -14,8 +25,6 @@ import {
   NotebookPen,
   TerminalSquare,
   Lock,
-  Sun,
-  Moon,
   Bookmark,
   ChevronRight,
   ChevronLeft,
@@ -39,9 +48,7 @@ import {
   ArrowUp,
   Menu,
   ALargeSmall,
-  MoreHorizontal,
 } from 'lucide-react'
-import { DropdownMenu } from 'radix-ui'
 import {
   names,
   sections,
@@ -156,32 +163,13 @@ function Outline({ entry }: { entry: Entry }) {
     </aside>
   )
 }
-const url = () => new URLSearchParams(location.search)
-type View = 'search' | 'login' | 'new' | 'edit' | 'studio' | null
-export default function App() {
-  const [owner, O] = useState<boolean | null>(null),
-    [rows, R] = useState<Row[]>([]),
-    [entry, X] = useState<Entry>(),
-    [query, Q] = useState(url),
-    [rev, reload] = useState(0)
-  const leave: LeaveRef = useRef(null)
-  const [session, resetSession] = useState(0)
-  const [searching, search] = useState(false)
-  const [view, V] = useState<View>(null),
-    [focus, F] = useState(false),
-    [drawer, W] = useState(false),
-    [collapsed, C] = useState(false),
-    [saved, S] = useState(false)
-  const [dark, D] = useState(localStorage.theme === 'dark'),
-    [large, L] = useState(localStorage.size === 'large'),
-    [error, E] = useState(''),
-    [loaded, H] = useState(false)
-  const [target, T] = useState<Section>('directory')
-  const s = query.get('section') as Section
-  const section: Section = owner && sections.includes(s) ? s : 'directory'
-  const term = query.get('digest')
-  const path = endpoint(!!owner)
-  const index = useIndex(rows, !!owner, searching || !!term)
+function pageList(
+  rows: Row[],
+  section: Section,
+  saved: boolean,
+  query: URLSearchParams,
+  path: string,
+) {
   const list = rows
     .filter((r) => r.section === section && (!saved || r.bookmarked))
     .sort((a, b) =>
@@ -195,12 +183,138 @@ export default function App() {
     list.find((r) => r.id === last)?.id ||
     list.find((r) => r.id === 'doc-0')?.id ||
     list[0]?.id
+  return { list, id }
+}
+const url = () => new URLSearchParams(location.search)
+type View = 'home' | 'search' | 'login' | 'new' | 'edit' | 'studio' | null
+function WorkspaceHome({
+  rows,
+  select,
+}: {
+  rows: Row[]
+  select: (section: Section, id?: string) => void
+}) {
+  const recent = [...rows].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+  const resume = sections.flatMap((s) =>
+    rows.filter((r) => r.section === s && r.id === localStorage['atlas-/library' + s]),
+  )
+  const groups: [string, Row[]][] = [
+    ['Continue studying', resume],
+    ['Recently updated', recent.slice(0, 6)],
+    ['Bookmarks', recent.filter((r) => r.bookmarked)],
+    [
+      'Documentation drafts',
+      recent.filter((r) => r.section === 'directory' && (!r.published || r.has_draft)),
+    ],
+    ['Diary', recent.filter((r) => r.diary).slice(0, 5)],
+  ]
+  return (
+    <div className="workspace-home">
+      <small>PERSONAL LIBRARY</small>
+      <h1>Study desk</h1>
+      <div className="quick-links">
+        <button onClick={() => select('notes')}>
+          <span aria-hidden="true" className="material-symbols-rounded">
+            edit_note
+          </span>
+          Open diary
+        </button>
+        <a href="/admin/design?entry=new">
+          <span aria-hidden="true" className="material-symbols-rounded">
+            post_add
+          </span>
+          Design a guide
+        </a>
+      </div>
+      <div className="desk-grid">
+        {groups.map(([name, group], i) => (
+          <section key={name} className={'desk-panel desk-' + i}>
+            <h2>
+              <span aria-hidden className="material-symbols-rounded">
+                {['auto_stories', 'history', 'bookmark', 'draft', 'edit_note'][i]}
+              </span>
+              {name}
+            </h2>
+            {!group.length && (
+              <small>
+                {
+                  [
+                    'Open a page to pick up where you left off.',
+                    'Your edits will appear here.',
+                    'Bookmark a page to keep it close.',
+                    'No unpublished changes.',
+                    'Your latest diary entries will appear here.',
+                  ][i]
+                }
+              </small>
+            )}
+            {group.map((r) => {
+              const content = (
+                <>
+                  <strong>{r.title}</strong>
+                  <small>
+                    {r.topic} · {new Date(r.updated_at).toLocaleDateString()}
+                  </small>
+                </>
+              )
+              return name === 'Documentation drafts' ? (
+                <a key={r.id} href={'/admin/design?entry=' + encodeURIComponent(r.id)}>
+                  {content}
+                </a>
+              ) : (
+                <button key={r.id} onClick={() => select(r.section, r.id)}>
+                  {content}
+                </button>
+              )
+            })}
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}
+export default function App() {
+  const [owner, O] = useState<boolean | null>(null),
+    [rows, R] = useState<Row[]>([]),
+    [entry, X] = useState<Entry>(),
+    [query, Q] = useState(url)
+  const leave: LeaveRef = useRef(null)
+  const [session, resetSession] = useState(0)
+  const [searching, search] = useState(false)
+  const [template, loadTemplate] = useState<import('./api').Layout>()
+  const [view, V] = useState<View>(null),
+    [focus, F] = useState(false),
+    [drawer, W] = useState(false),
+    [saved, S] = useState(false)
+  const [collapsed, collapse] = useState(() => localStorage.getItem('atlas.collapsed') === 'true')
+  const [width, resize] = useState(() =>
+    Math.max(235, Math.min(380, Number(localStorage.getItem('atlas.rail')) || 264)),
+  )
+  useEffect(() => {
+    localStorage.setItem('atlas.collapsed', String(collapsed))
+  }, [collapsed])
+  useEffect(() => {
+    const timer = setTimeout(() => localStorage.setItem('atlas.rail', String(width)), 160)
+    return () => clearTimeout(timer)
+  }, [width])
+  const [large, L] = useState(localStorage.size === 'large'),
+    [error, E] = useState(''),
+    [loaded, H] = useState(false)
+  const [target, T] = useState<Section>('directory')
+  const s = query.get('section') as Section
+  const section: Section = owner && sections.includes(s) ? s : 'directory'
+  const term = query.get('digest')
+  const path = endpoint(!!owner)
+  const index = useIndex(rows, !!owner, term)
+  const { list, id } = pageList(rows, section, saved, query, path)
   const selected = list.find((r) => r.id === id)
   const pos = list.findIndex((r) => r.id === id)
   const item = entry?.id === id && selected ? entry : undefined
   const toggle = () => F((f) => !f)
-  const composing = view === 'new' || view === 'edit' || view === 'studio'
+  const composing = view === 'home' || view === 'new' || view === 'edit' || view === 'studio'
   const notebook =
+    view !== 'home' &&
+    view !== 'studio' &&
     owner &&
     section === 'notes' &&
     !term &&
@@ -209,9 +323,12 @@ export default function App() {
   function finish() {
     leave.current = null
     V(null)
+    loadTemplate(undefined)
     resetSession((n) => n + 1)
   }
+  const pending = useRef<AbortController | null>(null)
   const open = (v: View) => {
+    pending.current?.abort()
     W(false)
     if (v === 'search') {
       search(true)
@@ -230,11 +347,7 @@ export default function App() {
       open('login')
       return
     }
-    navigate(() => {
-      leave.current = null
-      S(false)
-      route(next, key)
-    })
+    route(next, key, undefined, false)
   }
   function savedNote(page: Entry) {
     X(page)
@@ -246,18 +359,65 @@ export default function App() {
     Q(params)
     localStorage['atlas-/librarynotes'] = page.id
   }
-  const activeUrl = useRef(location.href)
-  activeUrl.current = location.origin + '/admin?' + query.toString()
-  useEffect(() => {
-    const read = () => {
-      const next = location.href
-      if (leave.current) history.replaceState(null, '', activeUrl.current)
+  function complete(section: Section, page?: Entry) {
+    pending.current?.abort()
+    const params = new URLSearchParams({ section })
+    if (page) params.set('entry', page.id)
+    const rest = rows.filter((row) => row.id !== (page?.id || id))
+    R(page ? [page, ...rest] : rest)
+    X(page)
+    finish()
+    S(false)
+    history.pushState(null, '', '/admin?' + params)
+    Q(params)
+    toast.success(page ? 'Page saved' : 'Page deleted')
+  }
+  // Keep the current page mounted while the destination loads, including during rapid clicks.
+  const visit = useEffectEvent(async (event: Event) => {
+    pending.current?.abort()
+    const c = new AbortController()
+    pending.current = c
+    const push = event.type === 'atlas-route'
+    const detail = (event as CustomEvent).detail
+    const params: URLSearchParams = push ? detail.query : url()
+    if (!push && leave.current) history.replaceState(null, '', '/admin?' + query)
+    const next = params.get('section') as Section
+    const section = sections.includes(next) ? next : 'directory'
+    const filter = push ? (detail.bookmarks ?? (params.has('entry') && saved)) : false
+    const { id, list } = pageList(rows, section, filter, params, path)
+    const sameDiary = section === 'notes' && entry?.id === id && notebook
+    const fetchPage = !sameDiary && !params.has('digest') && list.some((r) => r.id === id)
+    try {
+      const [page] = await Promise.all([
+        fetchPage
+          ? api<Entry>(path + '/' + encodeURIComponent(id), 'GET', undefined, c.signal)
+          : undefined,
+        section === 'notes' ? import('./Notebook') : undefined,
+      ])
+      if (c.signal.aborted) return
       navigate(() => {
-        history.replaceState(null, '', next)
-        finish()
-        Q(url())
-        W(false)
+        if (c.signal.aborted) return
+        if (push) history.pushState(null, '', '/admin?' + params)
+        else history.replaceState(null, '', '/admin?' + params)
+        startTransition(() => {
+          finish()
+          S(filter)
+          Q(params)
+          if (page) X(page)
+          E('')
+          W(false)
+        })
       })
+    } catch (error) {
+      if (!c.signal.aborted) toast.error((error as Error).message)
+    }
+  })
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [session])
+  useEffect(() => {
+    const read = (event: Event) => {
+      void visit(event)
     }
     window.addEventListener('atlas-route', read)
     window.addEventListener('popstate', read)
@@ -265,6 +425,7 @@ export default function App() {
       .then((x) => O(x.authenticated))
       .catch((e) => E(e.message))
     return () => {
+      pending.current?.abort()
       window.removeEventListener('atlas-route', read)
       window.removeEventListener('popstate', read)
     }
@@ -284,9 +445,13 @@ export default function App() {
     return () => {
       ok = false
     }
-  }, [owner, rev])
+  }, [owner])
   useEffect(() => {
     if (!selected || term) return
+    if (entry?.id === id) {
+      localStorage['atlas-' + path + section] = id
+      return
+    }
     let ok = true
     api<Entry>(path + '/' + id)
       .then((x) => {
@@ -304,10 +469,8 @@ export default function App() {
     }
   }, [id, path, term, rows])
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    localStorage.theme = dark ? 'dark' : 'light'
     localStorage.size = large ? 'large' : 'normal'
-  }, [dark, large])
+  }, [large])
   useEffect(() => {
     if (error) toast.error(error)
   }, [error])
@@ -345,7 +508,7 @@ export default function App() {
       X(updated)
       R((old) => old.map((r) => (r.id === id ? { ...r, bookmarked: updated.bookmarked } : r)))
       toast.success(updated.bookmarked ? 'Bookmark added' : 'Bookmark removed')
-      if (saved && !updated.bookmarked) route(section)
+      if (saved && !updated.bookmarked) route(section, list.find((r) => r.id !== id)?.id)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -356,6 +519,14 @@ export default function App() {
     if (!groups.has(r.topic)) groups.set(r.topic, [])
     groups.get(r.topic)!.push(r)
   }
+  const [pinned, pin] = useState<string[]>(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem('atlas.pins.v1') || '[]')
+      return Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const [folded, fold] = useState(new Set<string>())
   const topicKey = (topic: string) => section + '/' + topic
   const allClosed = [...groups.keys()].every((t) => folded.has(topicKey(t)))
@@ -378,8 +549,22 @@ export default function App() {
     })
     return () => cancelAnimationFrame(frame)
   }, [id, drawer, collapsed, focus, selected?.topic, term])
-  if (owner === null) return <div className="loading">{error || 'Loading workspace…'}</div>
+  if (owner === null)
+    return error ? (
+      <section className="startup-error" role="alert">
+        <p>{error}</p>
+        <button onClick={() => location.reload()}>Retry</button>
+      </section>
+    ) : (
+      <Loader page />
+    )
   if (!owner) return <Login close={() => location.replace('/')} done={() => O(true)} />
+  function follow(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+    const href = e.currentTarget.href
+    e.preventDefault()
+    navigate(() => location.assign(href))
+  }
   const sidebar = (
     <>
       <div className="brand">
@@ -397,16 +582,24 @@ export default function App() {
       </div>
       <button className="search" onClick={() => open('search')}>
         <Search />
-        Search library<kbd>{navigator.platform.includes('Mac') ? 'Cmd K' : 'Ctrl K'}</kbd>
+        Search library
+        <kbd>{navigator.platform.includes('Mac') ? 'Cmd K' : 'Ctrl K'}</kbd>
       </button>
       <nav>
+        <button className={view === 'home' ? 'selected' : ''} onClick={() => open('home')}>
+          <span aria-hidden="true" className="material-symbols-rounded">
+            space_dashboard
+          </span>
+          Study desk
+        </button>
         {sections.map((x, i) => {
           const Icon = [BookOpen, NotebookPen, TerminalSquare, BookHeart][i]
           return (
-            <button key={x} className={section === x ? 'selected' : ''} onClick={() => select(x)}>
-              {section === x && (
-                <motion.span layoutId="tab" className="tab" transition={{ duration: 0.16 }} />
-              )}
+            <button
+              key={x}
+              className={view !== 'home' && section === x ? 'selected' : ''}
+              onClick={() => select(x)}
+            >
               <Icon />
               <span>{names[x]}</span>
               {!owner && i > 0 ? (
@@ -431,11 +624,7 @@ export default function App() {
               title={saved ? 'Show all pages' : 'Show bookmarks'}
               className={saved ? 'current' : ''}
               onClick={() => {
-                navigate(() => {
-                  leave.current = null
-                  S(!saved)
-                  route(section)
-                })
+                route(section, undefined, undefined, !saved)
               }}
             >
               <Bookmark fill={saved ? 'currentColor' : 'none'} />
@@ -453,57 +642,90 @@ export default function App() {
         </div>
       </div>
       <div className="lessons">
-        {[...groups].map(([topic, pages]) => {
-          const foldedTopic = folded.has(topicKey(topic))
-          return (
-            <section className="topic-group" key={topic}>
-              <button
-                className="topic-heading"
-                aria-expanded={!foldedTopic}
-                onClick={() => toggleTopics([topic], !foldedTopic)}
-              >
-                <Topic topic={topic} />
-                <span>{topic}</span>
-                <ChevronRight className="tiny" />
-              </button>
-              {!foldedTopic && (
-                <div className="page-tree">
-                  {pages.map((r) => {
-                    const active = id === r.id && !term
-                    return (
-                      <button
-                        key={r.id}
-                        className={active ? 'reading' : ''}
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => route(section, r.id)}
-                      >
-                        <span>
-                          {r.diary && (
-                            <small className="diary-number">
-                              Page {String(r.diary.page).padStart(2, '0')} · {r.diary.date}
-                            </small>
-                          )}
-                          {r.title}
-                        </span>
-                        {r.bookmarked && <Bookmark className="tiny" fill="currentColor" />}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </section>
+        {[...groups]
+          .sort(
+            ([a], [b]) =>
+              Number(pinned.includes(topicKey(b))) - Number(pinned.includes(topicKey(a))),
           )
-        })}
+          .map(([topic, pages]) => {
+            const pinnedHere = pinned.includes(topicKey(topic))
+            const foldedTopic = folded.has(topicKey(topic))
+            return (
+              <section className="topic-group" key={topic}>
+                <div className="topic-line">
+                  <button
+                    className="topic-heading"
+                    aria-expanded={!foldedTopic}
+                    onClick={() => toggleTopics([topic], !foldedTopic)}
+                  >
+                    <Topic topic={topic} />
+                    <span>{topic}</span>
+                    <ChevronRight className="tiny" />
+                  </button>
+                  <button
+                    className="topic-pin"
+                    aria-label={(pinnedHere ? 'Unpin ' : 'Pin ') + topic}
+                    aria-pressed={pinnedHere}
+                    onClick={() => {
+                      const list = pinnedHere
+                        ? pinned.filter((t) => t !== topicKey(topic))
+                        : [...pinned, topicKey(topic)]
+                      pin(list)
+                      localStorage.setItem('atlas.pins.v1', JSON.stringify(list))
+                    }}
+                  >
+                    <span aria-hidden="true" className="material-symbols-rounded">
+                      push_pin
+                    </span>
+                  </button>
+                </div>
+                {!foldedTopic && (
+                  <div className="page-tree">
+                    {pages.map((r) => {
+                      const active = id === r.id && !term
+                      return (
+                        <button
+                          key={r.id}
+                          className={active ? 'reading' : ''}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => route(section, r.id)}
+                        >
+                          <span>
+                            {r.diary && (
+                              <small className="diary-number">
+                                Page {String(r.diary.page).padStart(2, '0')} · {r.diary.date}
+                              </small>
+                            )}
+                            {r.title}
+                          </span>
+                          {r.bookmarked && <Bookmark className="tiny" fill="currentColor" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+            )
+          })}
         {loaded && !list.length && <p>{saved ? 'No bookmarks yet.' : 'No pages yet.'}</p>}
       </div>
       {owner && (
         <div className="admin">
-          <a className="public-link" href="/admin/design">
-            <span className="material-symbols-rounded">dashboard_customize</span>Design docs
+          <a className="public-link" href="/admin/design" onClick={follow}>
+            <span aria-hidden="true" className="material-symbols-rounded">
+              dashboard_customize
+            </span>
+            Design docs
           </a>
-          <a className="public-link" href="/" target="_blank" rel="noopener">
+          <a
+            className="public-link visit-docs"
+            aria-label="View documentation"
+            title="View documentation in a new tab"
+            href="/"
+            target="_blank"
+            rel="noopener"
+          >
             <Globe2 className="badge-icon" />
-            View documentation
           </a>
           {section === 'notes' ? (
             <Button onClick={() => open('new')}>
@@ -524,9 +746,7 @@ export default function App() {
             <div>
               <UserRound />
             </div>
-            <span>
-              Admin<small>Personal workspace</small>
-            </span>
+            <span>Admin</span>
           </div>
         )}
         <button
@@ -549,19 +769,43 @@ export default function App() {
           {owner ? <LogOut /> : <UserRound />}
           {owner ? <span className="sr-only">Sign out</span> : 'Admin sign in'}
         </button>
-        <button aria-label="Switch theme" onClick={() => D(!dark)}>
-          {dark ? <Sun /> : <Moon />}
-        </button>
+        <ThemeSwitch />
       </div>
     </>
   )
   return (
     <div
+      style={{ '--rail': width + 'px' } as React.CSSProperties}
       className={
         'app ' + (focus ? 'focus ' : '') + (collapsed ? 'collapsed ' : '') + (large ? 'large' : '')
       }
     >
-      {!focus && !collapsed && <aside className="sidebar desktop">{sidebar}</aside>}
+      {!focus && !collapsed && (
+        <aside className="sidebar desktop">
+          {sidebar}
+          <div
+            className="resize-sidebar"
+            role="separator"
+            aria-label="Sidebar width"
+            aria-orientation="vertical"
+            aria-valuenow={width}
+            aria-valuemin={235}
+            aria-valuemax={380}
+            tabIndex={0}
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                resize(Math.max(235, Math.min(380, Math.round(e.clientX))))
+            }}
+            onKeyDown={(e) => {
+              if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault()
+                resize(Math.max(235, Math.min(380, width + (e.key === 'ArrowRight' ? 5 : -5))))
+              }
+            }}
+          />
+        </aside>
+      )}
       <AnimatePresence>
         {drawer && (
           <>
@@ -583,7 +827,7 @@ export default function App() {
             variant="ghost"
             className="desktop"
             title="Toggle sidebar"
-            onClick={() => C(!collapsed)}
+            onClick={() => collapse(!collapsed)}
           >
             <PanelLeft />
           </Button>
@@ -591,8 +835,12 @@ export default function App() {
             <Menu />
           </Button>
           <div className="crumb">
-            <button onClick={() => select(section)}>{names[section]}</button>
-            {(term || item) && (
+            {view === 'home' ? (
+              <span>Study desk</span>
+            ) : (
+              <button onClick={() => select(section)}>{names[section]}</button>
+            )}
+            {view !== 'home' && (term || item) && (
               <>
                 <ChevronRight />
                 <span>{term || item?.topic}</span>
@@ -600,12 +848,42 @@ export default function App() {
             )}
           </div>
           <div className="actions">
+            {notebook && list.length > 0 && (
+              <div className="journal-links">
+                <button
+                  aria-label="Previous diary page"
+                  disabled={!list[pos + 1]}
+                  onClick={() => select('notes', list[pos + 1].id)}
+                >
+                  <ChevronLeft />
+                </button>
+                <input
+                  aria-label="Jump to diary date"
+                  type="date"
+                  value={item?.diary?.date || ''}
+                  onChange={(e) => {
+                    const page = list.find((r) => r.diary?.date === e.target.value)
+                    if (page) select('notes', page.id)
+                    else toast.info('No diary entry for this date.')
+                  }}
+                />
+                <button
+                  aria-label="Next diary page"
+                  disabled={!list[pos - 1]}
+                  onClick={() => select('notes', list[pos - 1].id)}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
             {item && section === 'directory' && !term && !composing && (
               <a
                 className="design-link"
                 href={'/admin/design?entry=' + encodeURIComponent(item.id)}
               >
-                <span className="material-symbols-rounded">draw</span>
+                <span aria-hidden="true" className="material-symbols-rounded">
+                  draw
+                </span>
                 {item.design_draft ? 'Resume draft' : 'Design page'}
               </a>
             )}
@@ -659,25 +937,18 @@ export default function App() {
             <Button variant="ghost" title="Focus mode (Ctrl + \)" onClick={toggle}>
               <Maximize2 />
             </Button>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <Button variant="ghost" title="Reading settings">
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content className="popover" align="end">
-                  <DropdownMenu.Item onSelect={() => L(!large)}>
-                    <ALargeSmall />
-                    {large ? 'Normal text' : 'Larger text'}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => D(!dark)}>
-                    <Moon />
-                    {dark ? 'Light' : 'Dark'} theme
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+            <Button
+              variant="ghost"
+              title={large ? 'Normal text' : 'Larger text'}
+              onClick={() => L(!large)}
+            >
+              <ALargeSmall />
+            </Button>
+            {collapsed && !focus && (
+              <div className="desktop">
+                <ThemeSwitch />
+              </div>
+            )}
           </div>
         </header>
         {focus && (
@@ -686,8 +957,10 @@ export default function App() {
           </Button>
         )}
         <div className={'workspace ' + (composing ? 'composing' : '')}>
-          {notebook || composing ? (
-            <Suspense fallback={<div className="loading">Opening…</div>}>
+          {view === 'home' ? (
+            <WorkspaceHome rows={rows} select={select} />
+          ) : notebook || composing ? (
+            <Suspense fallback={<Loader />}>
               {notebook ? (
                 <Notebook
                   key={session}
@@ -695,16 +968,15 @@ export default function App() {
                   entry={view === 'new' ? undefined : item}
                   nextPage={nextPage}
                   saved={savedNote}
-                  deleted={() => {
-                    finish()
-                    X(undefined)
-                    R((old) => old.filter((r) => r.id !== id))
-                    route('notes')
-                    toast.success('Page deleted')
-                  }}
+                  deleted={() => complete('notes')}
                 />
               ) : view === 'studio' ? (
-                <Studio leave={leave} section={section} close={finish} />
+                <Studio
+                  leave={leave}
+                  section={template?.section || section}
+                  initial={template}
+                  close={finish}
+                />
               ) : (
                 <Writer
                   leave={leave}
@@ -712,13 +984,7 @@ export default function App() {
                   topic={item?.topic || ''}
                   entry={view === 'edit' ? item : undefined}
                   close={finish}
-                  done={(s, key) => {
-                    finish()
-                    S(false)
-                    reload((v) => v + 1)
-                    route(s, key)
-                    toast.success(key ? 'Page saved' : 'Page deleted')
-                  }}
+                  done={complete}
                 />
               )}
             </Suspense>
@@ -811,7 +1077,7 @@ export default function App() {
                       </Button>
                     </>
                   ) : (
-                    'Loading…'
+                    <Loader />
                   )}
                 </div>
               )}
@@ -834,7 +1100,20 @@ export default function App() {
         />
       )}
       {searching && (
-        <Palette rows={rows} index={index} owner={!!owner} close={() => search(false)} />
+        <Palette
+          chooseTemplate={(layout) =>
+            navigate(() => {
+              finish()
+              loadTemplate(layout)
+              V('studio')
+              W(false)
+            })
+          }
+          rows={rows}
+          index={index}
+          owner={!!owner}
+          close={() => search(false)}
+        />
       )}
     </div>
   )

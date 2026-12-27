@@ -29,3 +29,14 @@ dependencies {
 }
 
 tasks.named('test') { useJUnitPlatform() }
+
+// Package an explicitly built Vite distribution only for the release artifact.
+if (project.hasProperty('bundleFrontend')) {
+    tasks.named('bootJar') {
+        from('../frontend/dist') { into 'BOOT-INF/classes/static' }
+        doFirst {
+            if (!project.file('../frontend/dist/index.html').isFile())
+                throw new GradleException('Build frontend/dist before creating a release')
+        }
+    }
+}

@@ -1,3 +1,4 @@
+import { type SectionStyle, sectionStyle } from './SectionStyle'
 import { type ReactNode } from 'react'
 import { type Entry, type Sticky, readBlocks } from './api'
 import { Blocks, Markdown, Code } from './Reading'
@@ -11,7 +12,10 @@ export function Icon({ name }: { name: string }) {
     </span>
   )
 }
-export type Part = {
+export type Part = SectionStyle & {
+  span?: number
+  imageWidth?: number
+  description?: string
   id: string
   kind:
     | 'body'
@@ -23,6 +27,11 @@ export type Part = {
     | 'link'
     | 'code'
     | 'sticky'
+    | 'callout'
+    | 'accordion'
+    | 'table'
+    | 'checklist'
+    | 'quote'
     | 'divider'
   value: string
   label?: string
@@ -43,7 +52,8 @@ export function designOf(entry: Entry): Design {
             typeof p.value === 'string' &&
             typeof p.kind === 'string' &&
             typeof p.id === 'string' &&
-            (!p.label || typeof p.label === 'string'),
+            (!p.label || typeof p.label === 'string') &&
+            (!p.description || typeof p.description === 'string'),
         ) &&
         Array.isArray(notes) &&
         notes.every(
@@ -111,6 +121,29 @@ export function PartView({ part: p, entry }: { part: Part; entry: Entry }) {
           values={JSON.parse(entry.content_json || '{}')}
         />
       )
+    case 'callout':
+      return (
+        <aside>
+          <strong>{p.label || 'Remember'}</strong>
+          <Markdown body={p.value} />
+        </aside>
+      )
+    case 'accordion':
+      return (
+        <details className="fold">
+          <summary>{p.label || 'Show answer'}</summary>
+          <Markdown body={p.value} />
+        </details>
+      )
+    case 'quote':
+      return (
+        <blockquote>
+          <Markdown body={p.value} />
+        </blockquote>
+      )
+    case 'table':
+    case 'checklist':
+      return <Markdown body={p.value} />
     case 'heading':
       return <h2>{p.value}</h2>
     case 'text':
@@ -119,8 +152,14 @@ export function PartView({ part: p, entry }: { part: Part; entry: Entry }) {
       return <hr />
     case 'image':
       return safeImage(p.value) ? (
-        <figure>
-          <img src={p.value} alt={p.label || ''} />
+        <figure
+          style={{
+            width: Math.min(100, Math.max(15, Number(p.imageWidth) || 100)) + '%',
+            marginInline: p.align === 'center' ? 'auto' : undefined,
+            marginLeft: p.align === 'right' ? 'auto' : undefined,
+          }}
+        >
+          <img loading="lazy" src={p.value} alt={p.label || ''} />
           <figcaption>{p.label}</figcaption>
         </figure>
       ) : null
@@ -161,7 +200,7 @@ export function PartView({ part: p, entry }: { part: Part; entry: Entry }) {
             <Icon name={p.kind === 'video' ? 'play_circle' : 'link'} />
             <span>
               {p.label || url.hostname}
-              <small>{url.hostname}</small>
+              <small>{p.description || url.hostname}</small>
             </span>
             <Icon name="north_east" />
           </a>
@@ -194,7 +233,14 @@ export function Canvas({
       }}
     >
       {design.parts.map((p, i) => (
-        <div key={p.id} className={'doc-part ' + (p.half ? 'pair' : 'wide')}>
+        <div
+          key={p.id}
+          style={{
+            ...sectionStyle(p),
+            gridColumn: 'span ' + ([2, 3, 4, 6].includes(p.span || 0) ? p.span : p.half ? 3 : 6),
+          }}
+          className={'doc-part ' + (p.half ? 'pair' : 'wide')}
+        >
           {edit ? (
             edit(p, i, <PartView entry={entry} part={p} />)
           ) : (

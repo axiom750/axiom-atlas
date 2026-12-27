@@ -18,8 +18,13 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
+            .headers(headers -> headers.contentSecurityPolicy(csp -> csp.policyDirectives(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+                "img-src 'self' data: blob:; media-src 'self' https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; " +
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")))
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/", "/index.html", "/theme.js", "/admin", "/admin/", "/admin/design", "/assets/**").permitAll()
                 .requestMatchers("/api/auth/csrf", "/api/auth/me").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/learn", "/api/learn/*").permitAll()
                 .requestMatchers("/api/layouts", "/api/layouts/**").hasRole("ADMIN")

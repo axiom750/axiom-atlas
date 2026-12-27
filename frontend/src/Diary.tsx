@@ -271,6 +271,28 @@ export function Stickies({
               />
             ))}
             <div className="colors">
+              <button
+                aria-label="Duplicate sticky"
+                title="Duplicate"
+                onClick={() =>
+                  change([
+                    ...notes,
+                    { ...n, id: crypto.randomUUID(), x: Math.max(0, x - 0.08), y: y + 42 },
+                  ])
+                }
+              >
+                <span className="material-symbols-rounded">content_copy</span>
+              </button>
+              <button
+                aria-label="Bring sticky to front"
+                title="Bring to front"
+                onClick={() => {
+                  change([...notes.filter((v) => v.id !== n.id), n])
+                  raise(n.id)
+                }}
+              >
+                <span className="material-symbols-rounded">flip_to_front</span>
+              </button>
               {colors.map((c) => (
                 <button
                   key={c}

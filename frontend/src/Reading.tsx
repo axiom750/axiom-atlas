@@ -1,7 +1,8 @@
+import { sectionStyle } from './SectionStyle'
 import { safeImage } from './Images'
 import { toast } from 'sonner'
 import { createPortal } from 'react-dom'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 const marked = new Marked({
@@ -102,7 +103,7 @@ export function Markdown({ body, graph = false }: { body: string; graph?: boolea
   const [snippets, setSnippets] = useState<
     { mount: HTMLElement; language?: string; text: string }[]
   >([])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (graph) return
     const host = ref.current!
     // Treat the source as untrusted text even for admin previews.
@@ -242,7 +243,11 @@ export function Blocks({ blocks, values }: { blocks: Block[]; values: Values }) 
         const md = <Markdown body={v} />
         const lines = v.split('\n')
         return (
-          <section key={b.id} className={kind + ' ' + (b.settings?.span || 'full')}>
+          <section
+            key={b.id}
+            style={sectionStyle(b.settings)}
+            className={kind + ' ' + (b.settings?.span || 'full')}
+          >
             {kind === 'hero' || kind === 'heading' ? (
               <h2>{v}</h2>
             ) : kind === 'recall' ? (

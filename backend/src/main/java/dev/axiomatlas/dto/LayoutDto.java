@@ -3,6 +3,8 @@ package dev.axiomatlas.dto;
 import java.util.List;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -19,7 +21,12 @@ public final class LayoutDto {
         @Size(max = 300) String placeholder,
         @Size(max = 200000) String initial,
         Boolean required,
-        @Size(max = 40) String language
+        @Size(max = 40) String language,
+        @Min(0) @Max(48) Integer padding,
+        @Min(0) @Max(36) Integer radius,
+        @Pattern(regexp = "plain|subtle|accent|warm") String tint,
+        @Pattern(regexp = "left|center|right") String align,
+        Boolean outline
     ) {}
     public record LayoutDraft(String name, String section, List<@Valid Block> blocks) {}
 }

@@ -2,6 +2,7 @@ import { topics, placements, placementFor, pageTags } from './topics'
 import { PicturePicker, pictureMarkdown } from './Images'
 import { toast } from 'sonner'
 import { Choice, useDecision } from './components/ui'
+import { Loader } from './components/Loader'
 import { Tabs } from 'radix-ui'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Trash2, X } from 'lucide-react'
@@ -46,7 +47,7 @@ export default function Writer({
   initial: Section
   topic: string
   close: () => void
-  done: (s: Section, id?: string) => void
+  done: (s: Section, page?: Entry) => void
   leave: LeaveRef
 }) {
   const [title, T] = useState(entry?.title || ''),
@@ -137,13 +138,14 @@ export default function Writer({
         {
           section,
           title: title.trim(),
+          revision: entry?.revision,
           topic: topic.trim(),
           tags: savedTags,
           published: section === 'directory' && published,
           ...(layoutId ? { layoutId, content: values, body: '' } : { body }),
         },
       )
-      done(section, item.id)
+      done(section, item)
     } catch (e) {
       toast.error((e as Error).message)
       A(false)
@@ -280,7 +282,7 @@ export default function Writer({
               onChange={(e) => change(e.target.value)}
             />
           ) : (
-            <Suspense fallback="Opening editor…">
+            <Suspense fallback={<Loader />}>
               {layoutId ? (
                 <div className="blocks">
                   {blocks.map((b) => {

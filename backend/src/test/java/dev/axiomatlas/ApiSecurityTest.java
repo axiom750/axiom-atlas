@@ -37,6 +37,36 @@ class ApiSecurityTest {
         mvc.perform(get("/api/learn/doc-0")).andExpect(jsonPath("$.title").value("Revised"))
             .andExpect(jsonPath("$.design_json").value("{}"));
     }
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void staleWriterCannotReplaceANewerDraft() throws Exception {
+        var token = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf();
+        var admin = user("admin").roles("ADMIN");
+        String change = """
+            {"section":"directory","title":"Git","topic":"Git","body":"Updated","revision":0,
+             "designJson":"{}","stageOnly":true,"published":false}
+            """;
+        mvc.perform(put("/api/library/doc-0").with(admin).with(token).contentType("application/json").content(change))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        mvc.perform(put("/api/library/doc-0").with(admin).with(token).contentType("application/json").content(change))
+            .andExpect(status().isConflict());
+        mvc.perform(get("/api/learn/doc-0")).andExpect(jsonPath("$.revision").doesNotExist())
+            .andExpect(jsonPath("$.title").value("Reading commit history"));
+    }
+
+    @Test void invalidPublishedDesignIsRejected() throws Exception {
+        var token = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf();
+        var admin = user("admin").roles("ADMIN");
+        for (String design : new String[]{"broken", "null", "{\\\"parts\\\":[{\\\"id\\\":\\\"a\\\",\\\"kind\\\":\\\"video\\\",\\\"value\\\":\\\"javascript:invalid\\\"}],\\\"notes\\\":[]}"}) {
+            String payload = """
+                {"section":"directory","title":"Demo","topic":"Git","body":"Text",
+                  "designJson":"%s","published":true}
+                """.formatted(design);
+            mvc.perform(post("/api/library").with(admin).with(token).contentType("application/json").content(payload))
+                .andExpect(status().isBadRequest());
+        }
+    }
+
     @Test void publicReadingIsLimitedToPublishedLessons() throws Exception {
         mvc.perform(get("/api/learn/doc-0")).andExpect(status().isOk())
             .andExpect(jsonPath("$.bookmarked").doesNotExist());

@@ -9,7 +9,7 @@ export type Picture = { src: string; alt: string }
 export const pictureMarkdown = ({ src, alt }: Picture) => '![' + alt + '](' + src + ')'
 
 // Keep compact, self-contained raster images inside the existing TEXT field.
-async function encode(file: File) {
+export async function encode(file: File) {
   if (
     !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
     file.size > 12 * 1024 * 1024
@@ -17,6 +17,7 @@ async function encode(file: File) {
     throw Error('Choose a PNG, JPEG or WebP up to 12 MB.')
   const bitmap = await createImageBitmap(file)
   try {
+    if (bitmap.width * bitmap.height > 40000000) throw Error('Choose an image under 40 megapixels.')
     const canvas = document.createElement('canvas')
     for (const width of [1600, 1280, 960, 720, 480]) {
       const ratio = Math.min(1, width / Math.max(bitmap.width, bitmap.height))
@@ -71,8 +72,25 @@ export function PicturePicker({
         void pick(file)
       }
     }
+    const over = (e: Event) => {
+      if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault()
+    }
+    const drop = (e: Event) => {
+      const file = (e as DragEvent).dataTransfer?.files[0]
+      if (file) {
+        e.preventDefault()
+        e.stopPropagation()
+        void pick(file)
+      }
+    }
     area.addEventListener('paste', paste, true)
-    return () => area.removeEventListener('paste', paste, true)
+    area.addEventListener('dragover', over, true)
+    area.addEventListener('drop', drop, true)
+    return () => {
+      area.removeEventListener('paste', paste, true)
+      area.removeEventListener('drop', drop, true)
+      area.removeEventListener('dragover', over, true)
+    }
   }, [])
   return (
     <>

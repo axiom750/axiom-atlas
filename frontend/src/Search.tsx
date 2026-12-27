@@ -1,3 +1,4 @@
+import type { Layout } from './api'
 import { toast } from 'sonner'
 import { Lock, Globe2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -28,13 +29,13 @@ function excerpt(body: string, q: string) {
   const start = lower(body).indexOf(lower(q))
   return start < 0 ? '' : (start > 36 ? '…' : '') + body.slice(Math.max(0, start - 36), start + 90)
 }
-export function useIndex(rows: Row[], owner: boolean, enabled: boolean) {
+export function useIndex(rows: Row[], owner: boolean, term: string | null) {
   const [index, set] = useState<Record<string, Entry>>({})
   useEffect(() => {
     set({})
-    if (!enabled) return
+    if (!term) return
     const ctrl = new AbortController(),
-      queue = rows.slice()
+      queue: Row[] = []
     async function load() {
       while (queue.length && !ctrl.signal.aborted) {
         const r = queue.shift()!
@@ -51,10 +52,17 @@ export function useIndex(rows: Row[], owner: boolean, enabled: boolean) {
         }
       }
     }
-    void load()
-    void load()
+    api<Row[]>(endpoint(owner) + '?q=' + encodeURIComponent(term), 'GET', undefined, ctrl.signal)
+      .then((matches) => {
+        queue.push(...matches)
+        void load()
+        void load()
+      })
+      .catch(() => {
+        /* Digest shows search errors. */
+      })
     return () => ctrl.abort()
-  }, [rows, owner, enabled])
+  }, [rows, owner, term])
   return index
 }
 type Props = { rows: Row[]; owner: boolean; index: Record<string, Entry> }
@@ -76,7 +84,7 @@ function useQuery(q: string, owner: boolean) {
               toast.error('Search failed. Try again.')
             }
           }),
-      130,
+      150,
     )
     return () => {
       clearTimeout(timer)
@@ -85,17 +93,44 @@ function useQuery(q: string, owner: boolean) {
   }, [q, owner])
   return { remote, error }
 }
-export function Palette({ rows, owner, index, close }: { close: () => void } & Props) {
+export function Palette({
+  rows,
+  owner,
+  index,
+  close,
+  chooseTemplate,
+}: { close: () => void; chooseTemplate: (layout: Layout) => void } & Props) {
+  const [layouts, templates] = useState<Layout[]>([])
+  useEffect(() => {
+    if (!owner) return
+    const ctrl = new AbortController()
+    api<Layout[]>('/layouts', 'GET', undefined, ctrl.signal)
+      .then(templates)
+      .catch(() => {
+        if (!ctrl.signal.aborted) toast.error('Templates unavailable')
+      })
+    return () => ctrl.abort()
+  }, [owner])
   const [query, set] = useState('')
   const q = query.trim(),
     { remote, error } = useQuery(q, owner)
   const matches = (name: string) => lower(name).includes(lower(q))
   const topics = unique(rows.map((r) => r.topic)).filter(matches)
   const ideas = unique(rows.flatMap((r) => concepts(r, index[r.id]))).filter(matches)
+  if (q && remote.length && !ideas.includes(q) && !topics.includes(q)) ideas.unshift(q)
   const hits = rows.filter(
     (r) =>
-      matches([r.topic, r.title, r.tags, index[r.id]?.body].join(' ')) ||
-      remote.some((v) => v.id === r.id),
+      matches(
+        [
+          r.topic,
+          r.title,
+          r.tags,
+          r.diary?.date,
+          r.bookmarked ? 'bookmarked' : '',
+          r.has_draft || (!r.published && r.section === 'directory') ? 'draft' : '',
+          index[r.id]?.body,
+        ].join(' '),
+      ) || remote.some((v) => v.id === r.id),
   )
   return (
     <Modal title="Search knowledge" close={close} kind="palette">
@@ -184,6 +219,26 @@ export function Palette({ rows, owner, index, close }: { close: () => void } & P
                     ))}
                 </Command.Group>
               ),
+          )}
+          {owner && (
+            <Command.Group heading="Templates">
+              {layouts
+                .filter((l) => matches(l.name))
+                .map((l) => (
+                  <Command.Item
+                    key={l.id}
+                    value={'template' + l.id}
+                    onSelect={() => {
+                      close()
+                      chooseTemplate(l)
+                    }}
+                  >
+                    <Layers />
+                    {l.name}
+                    <small>{names[l.section]}</small>
+                  </Command.Item>
+                ))}
+            </Command.Group>
           )}
         </Command.List>
       </Command>

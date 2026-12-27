@@ -1,3 +1,4 @@
+import { StyleFields, Viewport } from './SectionStyle'
 import { PicturePicker, pictureMarkdown } from './Images'
 import { ImagePlus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -240,17 +241,19 @@ function Canvas({ children }: { children: React.ReactNode }) {
 }
 export default function Studio({
   section,
+  initial,
   close,
   leave,
 }: {
   leave: LeaveRef
+  initial?: Layout
   section: Section
   close: () => void
 }) {
   const [layouts, L] = useState<Layout[]>([]),
-    [id, I] = useState(''),
-    [name, N] = useState(''),
-    [blocks, B] = useState<Block[]>([]),
+    [id, I] = useState(initial?.id || ''),
+    [name, N] = useState(initial?.name || ''),
+    [blocks, B] = useState<Block[]>(() => readBlocks(initial?.draft_json)),
     [selected, S] = useState(''),
     [live, P] = useState(false),
     [dirty, D] = useState(false),
@@ -265,6 +268,7 @@ export default function Studio({
       .then(L)
       .catch((e) => toast.error(e.message))
   }, [])
+  const [size, resizePreview] = useState('100%')
   const b = blocks.find((x) => x.id === selected)
   const slots = emptyCells(blocks)
   function replace(list: Block[]) {
@@ -427,6 +431,7 @@ export default function Studio({
             D(true)
           }}
         />
+        {live && <Viewport size={size} set={resizePreview} />}
         <Button variant="ghost" onClick={() => P(!live)}>
           {live ? 'Edit layout' : 'Live preview'}
         </Button>
@@ -451,7 +456,7 @@ export default function Studio({
       </div>
       {dialog}
       {live ? (
-        <div className="prose studio-preview">
+        <div className="prose studio-preview" style={{ maxWidth: size }}>
           <Blocks blocks={blocks} values={defaults(blocks)} />
           {!blocks.some((b) => b.settings?.initial) && (
             <p>Add default content to preview a filled page.</p>
@@ -608,6 +613,23 @@ export default function Studio({
                       </label>
                     </>
                   )}
+                  <details>
+                    <summary>Block style</summary>
+                    <StyleFields value={b.settings || {}} change={setting} />
+                  </details>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (blocks.length >= 30) return toast.error('Up to 30 blocks per template.')
+                      const copy = { ...b, id: crypto.randomUUID() }
+                      const next = blocks.slice()
+                      next.splice(next.indexOf(b) + 1, 0, copy)
+                      replace(next)
+                      S(copy.id)
+                    }}
+                  >
+                    Duplicate block
+                  </Button>
                   <Button
                     variant="ghost"
                     onClick={() =>

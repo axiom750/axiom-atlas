@@ -484,3 +484,39 @@
   border-radius: 16px;
   background: color-mix(in srgb, var(--green) 15%, transparent);
 }
+
+.part-properties {
+  font-size: 13px;
+  color: var(--body);
+  text-align: left;
+  line-height: 1.7;
+}
+.part-properties summary {
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.preview-surface {
+  container-type: inline-size;
+}
+@container (max-width:920px) {
+  .preview-surface .doc-view {
+    display: block;
+  }
+  .preview-surface .doc-view > aside {
+    display: none;
+  }
+}
+@container (max-width:640px) {
+  .preview-surface .doc-top :is(button span, kbd, a span:not(.material-symbols-rounded)) {
+    display: none;
+  }
+  .preview-surface .doc-view h1 {
+    font-size: 28px;
+  }
+  .preview-surface .doc-tabs {
+    gap: 12px;
+  }
+}
+.design-bar .choice {
+  max-width: 140px;
+}

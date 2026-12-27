@@ -1,3 +1,5 @@
+import { ReactNodeViewRenderer } from '@tiptap/react'
+import { NoteImage, frameTitle } from './NoteImage'
 import Image from '@tiptap/extension-image'
 import { PicturePicker, safeImage } from './Images'
 import { Popover } from 'radix-ui'
@@ -18,6 +20,10 @@ import { useRef, useState } from 'react'
 const lowlight = createLowlight(common)
 const commands = [
   'Heading 1',
+  'Paragraph',
+  'Quote',
+  'Divider',
+  'Image',
   'Heading 2',
   'Heading 3',
   'Bullet list',
@@ -29,12 +35,27 @@ const commands = [
   'Code block',
   'Concept link',
 ]
-type Menu = { from: number; to: number; x: number; y: number; items: string[]; index: number }
+type Menu = {
+  from: number
+  to: number
+  x: number
+  y: number
+  items: string[]
+  index: number
+}
 function slash(e: Editor): Menu | null {
   const { empty, $from, from } = e.state.selection
   const query = $from.parent.textBetween(0, $from.parentOffset).match(/(?:^|\s)\/([\w ]*)$/)
   if (!empty || !query || $from.parent.type.name === 'codeBlock') return null
-  const items = commands.filter((c) => c.toLowerCase().includes(query[1].toLowerCase()))
+  const typed = query[1].toLowerCase()
+  const aliases: Record<string, string> = {
+    h1: 'heading 1',
+    h2: 'heading 2',
+    h3: 'heading 3',
+    number: 'numbered',
+    checklist: 'task list',
+  }
+  const items = commands.filter((c) => c.toLowerCase().includes(aliases[typed] || typed))
   if (!items.length) return null
   const { left, bottom } = e.view.coordsAtPos(from)
   return {
@@ -49,6 +70,16 @@ function slash(e: Editor): Menu | null {
 function insert(editor: Editor, m: Menu, name: string) {
   const chain = editor.chain().focus().deleteRange({ from: m.from, to: m.to })
   switch (name) {
+    case 'Paragraph':
+      return chain.setParagraph().run()
+    case 'Divider':
+      return chain.setHorizontalRule().run()
+    case 'Quote':
+      return chain.toggleBlockquote().run()
+    case 'Image':
+      chain.run()
+      editor.view.dom.closest('.rich')?.querySelector<HTMLInputElement>('input[type=file]')?.click()
+      return true
     case 'Bullet list':
       return chain.toggleBulletList().run()
     case 'Numbered list':
@@ -81,10 +112,12 @@ export default function Rich({
   value,
   change,
   placeholder,
+  diary = false,
 }: {
   value: string
   change: (s: string) => void
   placeholder?: string
+  diary?: boolean
 }) {
   const [menu, set] = useState<Menu | null>(null)
   const current = useRef<Menu | null>(null)
@@ -101,10 +134,17 @@ export default function Rich({
     y: number
   } | null>(null)
   const editor = useEditor({
+    shouldRerenderOnTransaction: false,
     extensions: [
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
       Markdown,
       Image.extend({
+        ...(diary
+          ? {
+              draggable: false,
+              addNodeView: () => ReactNodeViewRenderer(NoteImage),
+            }
+          : {}),
         renderHTML({ HTMLAttributes }) {
           return [
             'img',
@@ -160,7 +200,7 @@ export default function Rich({
   })
   if (!editor) return null
   return (
-    <div className="rich prose">
+    <div className="rich prose" spellCheck>
       <BubbleMenu editor={editor} className="bubble" options={{ placement: 'bottom', offset: 8 }}>
         <button
           type="button"
@@ -217,7 +257,20 @@ export default function Rich({
       </BubbleMenu>
       <PicturePicker
         replace={editor.isActive('image')}
-        onPick={(pic) => editor.chain().focus().setImage(pic).run()}
+        onPick={(pic) => {
+          if (!diary) return editor.chain().focus().setImage(pic).run()
+          const { from } = editor.state.selection
+          const top =
+            editor.view.coordsAtPos(from).top - editor.view.dom.getBoundingClientRect().top
+          const title =
+            editor.getAttributes('image').title ||
+            frameTitle({ x: 0.05, y: Math.max(0, top + 38), width: 260 })
+          editor
+            .chain()
+            .focus()
+            .setImage({ ...pic, title })
+            .run()
+        }}
       />
       <EditorContent editor={editor} />
       {edit && (
@@ -230,7 +283,9 @@ export default function Rich({
         >
           <Popover.Anchor
             virtualRef={{
-              current: { getBoundingClientRect: () => new DOMRect(edit.x, edit.y, 1, 1) },
+              current: {
+                getBoundingClientRect: () => new DOMRect(edit.x, edit.y, 1, 1),
+              },
             }}
           />
           <Popover.Portal>
@@ -252,7 +307,12 @@ export default function Rich({
                   if (!valid || !edit) return
                   const chain = editor.chain().setTextSelection({ from: edit.from, to: edit.to })
                   if (edit.concept)
-                    chain.insertContent({ type: 'text', text: '[[' + value + ']]' }).run()
+                    chain
+                      .insertContent({
+                        type: 'text',
+                        text: '[[' + value + ']]',
+                      })
+                      .run()
                   else chain.setLink({ href: value }).setTextSelection(edit.to).run()
                   setEdit(null)
                 }
@@ -286,7 +346,10 @@ export default function Rich({
                           onClick={() => {
                             editor
                               .chain()
-                              .setTextSelection({ from: edit.from, to: edit.to })
+                              .setTextSelection({
+                                from: edit.from,
+                                to: edit.to,
+                              })
                               .unsetLink()
                               .run()
                             setEdit(null)

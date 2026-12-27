@@ -1,5 +1,10 @@
+import { Viewport, StyleFields } from './SectionStyle'
+import { encode } from './Images'
+import { DropdownMenu } from 'radix-ui'
+import { ThemeSwitch } from './Theme'
+import { Loader } from './components/Loader'
 import { createPortal } from 'react-dom'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, type Entry, type Row, type Values, readBlocks } from './api'
 import { key, placements, placementFor, pageTags, topics } from './topics'
@@ -28,7 +33,11 @@ function Toolbar({
   children: React.ReactNode
 }) {
   const start = useRef<{ id: number; x: number; y: number } | null>(null)
-  const [drag, setDrag] = useState<{ dx: number; dy: number; target: string } | null>(null)
+  const [drag, setDrag] = useState<{
+    dx: number
+    dy: number
+    target: string
+  } | null>(null)
   function cancel() {
     start.current = null
     setDrag(null)
@@ -97,7 +106,12 @@ function Toolbar({
     </>
   )
 }
-type DropPoint = { index: number; pair?: number; hint: string; style: React.CSSProperties }
+type DropPoint = {
+  index: number
+  pair?: number
+  hint: string
+  style: React.CSSProperties
+}
 function dropPoint(sheet: HTMLElement | null, x: number, y: number): DropPoint | undefined {
   if (!sheet || document.elementFromPoint(x, y)?.closest('.insert-dock,.design-bar')) return
   const area = sheet.getBoundingClientRect()
@@ -107,8 +121,9 @@ function dropPoint(sheet: HTMLElement | null, x: number, y: number): DropPoint |
   )
   for (let i = 0; i < cells.length; i++) {
     const box = cells[i]
-    const paired = cells[i + 1]?.top === box.top
-    const last = paired ? i + 1 : i
+    let last = i
+    while (cells[last + 1]?.top === box.top) last++
+    const paired = last !== i
     if (y <= box.bottom + 10 || last === cells.length - 1) {
       const side =
         x < area.left + area.width * 0.22
@@ -166,7 +181,11 @@ function ToolButton({
 }) {
   const origin = useRef<{ id: number; x: number; y: number } | null>(null)
   const dragged = useRef(false)
-  const [pointer, track] = useState<{ x: number; y: number; target?: DropPoint } | null>(null)
+  const [pointer, track] = useState<{
+    x: number
+    y: number
+    target?: DropPoint
+  } | null>(null)
   function stop() {
     origin.current = null
     track(null)
@@ -273,66 +292,137 @@ const blank: Entry = {
 }
 const url = '/admin/design'
 export default function Designer() {
-  const params = new URLSearchParams(location.search)
-  const id = params.get('entry')
-  const topic = params.get('topic')?.trim()
-  const [entry, set] = useState<Entry>()
-  const [rows, show] = useState<Row[]>()
+  const [page, show] = useState<{
+    rows: Row[]
+    entry?: Entry
+    version: number
+  }>()
   const [error, fail] = useState('')
   const [filter, search] = useState('')
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', localStorage.theme === 'dark')
-    async function load() {
-      const me = await api<{ authenticated: boolean }>('/auth/me')
-      if (!me.authenticated) {
-        location.replace('/admin')
-        return
+  const seq = useRef(0)
+  const [loading, wait] = useState(false)
+  const lastHref = useRef(location.href)
+  const back = useRef<((href: string) => void) | null>(null)
+  async function load(href: string, replace = false) {
+    const params = new URL(href, location.origin).searchParams
+    const id = params.get('entry')
+    const topic = params.get('topic')?.trim()
+    const version = ++seq.current
+    wait(true)
+    try {
+      if (!page) {
+        const me = await api<{ authenticated: boolean }>('/auth/me')
+        if (!me.authenticated) {
+          location.replace('/admin')
+          return
+        }
       }
       const directory = (await api<Row[]>('/library')).filter((r) => r.section === 'directory')
-      show(directory)
-      if (!id && !topic) return
-      const seed = topics.find((t) => key(t.name) === key(topic || ''))
-      const tab = params.get('tab')
-      const role =
-        params.get('placement') ||
-        (tab === 'Examples' ? 'atlas:examples' : tab === 'Guides' ? 'guide' : 'atlas:overview')
-      const name = seed?.name || topic
-      const candidates = directory.filter(
-        (r) => key(r.topic) === key(name || '') && placementFor(r.tags) === role,
-      )
-      const remembered =
-        role === 'guide' && name ? sessionStorage.getItem('atlas-guide:' + key(name)) : null
-      const existing =
-        candidates.find((r) => r.id === remembered) ||
-        candidates.find((r) => r.published) ||
-        candidates[0]
-      const target = id || existing?.id || 'new'
-      const example = role === 'atlas:examples'
-      const initial = name
-        ? {
-            ...blank,
-            topic: name,
-            title: role === 'guide' ? '' : name + (example ? ' examples' : ' overview'),
-            tags: role === 'guide' ? '' : role,
-            body:
-              role === 'guide' || !seed
-                ? ''
-                : example
-                  ? seed.task + '\n\n' + '```' + '\n' + seed.sample + '\n' + '```'
-                  : seed.intro,
-          }
-        : blank
-      const item =
-        target === 'new' ? initial : await api<Entry>('/library/' + encodeURIComponent(target))
-      if (item.section !== 'directory') throw Error('Choose a Directory page.')
-      set(item)
+      async function read() {
+        if (!id && !topic) return
+        const seed = topics.find((t) => key(t.name) === key(topic || ''))
+        const tab = params.get('tab')
+        const role =
+          params.get('placement') ||
+          (tab === 'Examples' ? 'atlas:examples' : tab === 'Guides' ? 'guide' : 'atlas:overview')
+        const name = seed?.name || topic
+        const candidates = directory.filter(
+          (r) => key(r.topic) === key(name || '') && placementFor(r.tags) === role,
+        )
+        const remembered =
+          role === 'guide' && name ? sessionStorage.getItem('atlas-guide:' + key(name)) : null
+        const existing =
+          candidates.find((r) => r.id === remembered) ||
+          candidates.find((r) => r.published) ||
+          candidates[0]
+        const target = id || existing?.id || 'new'
+        const example = role === 'atlas:examples'
+        const initial = name
+          ? {
+              ...blank,
+              topic: name,
+              title: role === 'guide' ? '' : name + (example ? ' examples' : ' overview'),
+              tags: role === 'guide' ? '' : role,
+              body:
+                role === 'guide' || !seed
+                  ? ''
+                  : example
+                    ? seed.task + '\n\n' + '```' + '\n' + seed.sample + '\n' + '```'
+                    : seed.intro,
+            }
+          : blank
+        const item =
+          target === 'new' ? initial : await api<Entry>('/library/' + encodeURIComponent(target))
+        if (item.section !== 'directory') throw Error('Choose a Directory page.')
+        return item
+      }
+      const entry = await read()
+      if (seq.current !== version) return
+      if (replace) history.replaceState(null, '', href)
+      else history.pushState(null, '', href)
+      lastHref.current = location.href
+      show({ rows: directory, entry, version })
+      fail('')
+    } catch (e) {
+      if (seq.current !== version) return
+      if (!page) fail((e as Error).message)
+      else toast.error((e as Error).message)
+    } finally {
+      if (seq.current === version) wait(false)
     }
-    load().catch((e) => fail(e.message))
-  }, [id, topic])
-  if (entry) return <Editor original={entry} directory={rows || []} />
-  if ((id || topic) && !error) return <p className="design-index">Opening document…</p>
+  }
+  useEffect(() => {
+    void load(location.href, true)
+    return () => {
+      seq.current++
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const pop = () => {
+      const target = location.href
+      history.replaceState(null, '', lastHref.current)
+      if (back.current) back.current(target)
+      else void load(target, true)
+    }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  })
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [page])
+  if (page?.entry)
+    return (
+      <Editor
+        key={page.version}
+        original={page.entry}
+        directory={page.rows}
+        loading={loading}
+        navigate={load}
+        back={back}
+        lastHref={lastHref}
+      />
+    )
+  if (!page && !error) return <Loader page />
+  const rows = page?.rows
   return (
-    <div className="design-index">
+    <div
+      className="design-index"
+      onClick={(e) => {
+        if (
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey ||
+          e.shiftKey
+        )
+          return
+        const link = (e.target as Element).closest('a')
+        if (link?.pathname !== url || link.origin !== location.origin) return
+        e.preventDefault()
+        void load(link.href)
+      }}
+    >
       <a href="/admin">
         <Icon name="arrow_back" /> Workspace
       </a>
@@ -383,23 +473,25 @@ export default function Designer() {
         onChange={(e) => search(e.target.value)}
       />
       {error ||
-        (!rows
-          ? 'Loading…'
-          : rows
-              .filter((r) => (r.topic + ' ' + r.title).toLowerCase().includes(filter.toLowerCase()))
-              .map((r) => (
-                <a key={r.id} href={url + '?entry=' + encodeURIComponent(r.id)}>
-                  <Icon name="article" />
-                  <span>
-                    {r.title}
-                    <small>
-                      {r.topic} · {placements.find(([v]) => v === placementFor(r.tags))?.[1]}
-                    </small>
-                  </span>
-                  <small>{r.published ? 'Published' : 'Private'}</small>
-                  <Icon name="edit" />
-                </a>
-              )))}
+        (!rows ? (
+          <Loader />
+        ) : (
+          rows
+            .filter((r) => (r.topic + ' ' + r.title).toLowerCase().includes(filter.toLowerCase()))
+            .map((r) => (
+              <a key={r.id} href={url + '?entry=' + encodeURIComponent(r.id)}>
+                <Icon name="article" />
+                <span>
+                  {r.title}
+                  <small>
+                    {r.topic} · {placements.find(([v]) => v === placementFor(r.tags))?.[1]}
+                  </small>
+                </span>
+                <small>{r.published ? 'Published' : 'Private'}</small>
+                <Icon name="edit" />
+              </a>
+            ))
+        ))}
     </div>
   )
 }
@@ -417,7 +509,21 @@ function restore(item: Entry) {
     content_json: JSON.stringify(d.content || {}),
   } as Entry
 }
-function Editor({ original, directory }: { original: Entry; directory: Row[] }) {
+function Editor({
+  original,
+  directory,
+  navigate,
+  back,
+  lastHref,
+  loading,
+}: {
+  original: Entry
+  directory: Row[]
+  loading: boolean
+  navigate: (href: string, replace?: boolean) => Promise<void>
+  back: React.RefObject<((href: string) => void) | null>
+  lastHref: React.RefObject<string>
+}) {
   const [entry, set] = useState(() => {
     const item = restore(original)
     return item.body === '<!--atlas-empty-->' ? { ...item, body: '' } : item
@@ -425,6 +531,7 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
   const [design, draw] = useState<Design>(() => designOf(entry))
   const [active, select] = useState(original.id === 'new' ? 'main' : '')
   const [preview, view] = useState(false)
+  const [size, resize] = useState('100%')
   const [edge, dock] = useState(() => {
     const saved = localStorage.getItem(dockKey)
     return saved && edges.includes(saved) ? saved : 'Bottom'
@@ -439,10 +546,6 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
     return () => observer.disconnect()
   }, [])
   const [busy, wait] = useState(false)
-  const [destination, navigate] = useState('')
-  useEffect(() => {
-    if (destination) location.assign(destination)
-  }, [destination])
   const [dirty, mark] = useState(false)
   const [staged, stage] = useState(!!original.design_draft)
   const [removed, undo] = useState<{ part: Part; i: number }>()
@@ -453,24 +556,54 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
   const blocks = readBlocks(entry.layout_json)
   const parts = design.parts
   function update(change: Partial<Entry>) {
+    edits.current++
+    flag(false)
     mark(true)
     set((e) => ({ ...e, ...change }))
   }
   function change(patch: Partial<Design>) {
+    edits.current++
+    flag(false)
     mark(true)
     draw((d) => ({ ...d, ...patch }))
   }
-  function insert(kind: Part['kind'] | 'restore', target?: DropPoint) {
+  function insert(
+    kind: Part['kind'] | 'restore',
+    target?: DropPoint,
+    image?: { value: string; label: string },
+  ) {
     const part: Part | undefined =
       kind === 'restore'
         ? removed?.part
-        : { id: crypto.randomUUID(), kind, value: '', color: 'lemon' }
+        : {
+            id: crypto.randomUUID(),
+            kind,
+            value:
+              kind === 'table'
+                ? '| Term | Definition |\n| --- | --- |\n| | |'
+                : kind === 'checklist'
+                  ? '- [ ] First step'
+                  : '',
+            color: 'lemon',
+            ...image,
+          }
     if (!part) return
     const next = [...parts]
     const at = parts.findIndex((p) => p.id === active)
     const index = target?.index ?? (kind === 'restore' ? removed!.i : at < 0 ? next.length : at + 1)
-    if (target?.pair !== undefined) next[target.pair] = { ...next[target.pair], half: true }
-    next.splice(index, 0, target ? { ...part, half: target.pair !== undefined } : part)
+    if (target?.pair !== undefined)
+      next[target.pair] = { ...next[target.pair], half: true, span: 3 }
+    next.splice(
+      index,
+      0,
+      target
+        ? {
+            ...part,
+            half: target.pair !== undefined,
+            span: target.pair !== undefined ? 3 : 6,
+          }
+        : part,
+    )
     if (kind === 'restore') undo(undefined)
     change({ parts: next })
     select(part.id)
@@ -497,16 +630,47 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
   const guides = directory.filter(
     (r) => key(r.topic) === key(entry.topic) && placementFor(r.tags) === 'guide',
   )
-  async function go(href: string) {
-    if (busy || destination) return
+  const [autoSaving, auto] = useState(false)
+  const [failed, flag] = useState(false)
+  const [pendingLink, queueLink] = useState<{
+    href: string
+    replace: boolean
+  }>()
+  useEffect(() => {
+    if (busy || autoSaving || !pendingLink) return
+    queueLink(undefined)
+    if (!failed) void go(pendingLink.href, pendingLink.replace)
+  }, [busy, autoSaving, pendingLink, failed])
+  const inFlight = useRef(false)
+  const edits = useRef(0)
+  useEffect(() => {
+    if (busy || autoSaving || !dirty || failed || !entry.topic.trim() || !entry.title.trim()) return
+    const timer = setTimeout(() => void save(false, false, true), 800)
+    return () => clearTimeout(timer)
+  }, [entry, design, busy, autoSaving, dirty, failed])
+  useLayoutEffect(() => {
+    back.current = (href) => void go(href, true)
+    return () => {
+      back.current = null
+    }
+  })
+  async function go(href: string, replace = false) {
+    if (inFlight.current) {
+      queueLink({ href, replace })
+      return
+    }
     const saved = dirty ? await save(false, true) : entry.id
     if (!saved) return
     if (role === 'guide' && saved !== 'new')
       sessionStorage.setItem('atlas-guide:' + key(entry.topic), saved)
-    navigate(href)
+    await navigate(href, replace)
   }
-  async function save(publish: boolean, switching = false): Promise<string | undefined> {
-    if (busy) return
+  async function save(
+    publish: boolean,
+    switching = false,
+    background = false,
+  ): Promise<string | undefined> {
+    if (inFlight.current) return
     const title = entry.title.trim() || (switching ? 'Untitled guide' : '')
     if (!title || !entry.topic.trim()) {
       toast.error('Add a title and topic.')
@@ -530,13 +694,17 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
       }
     }
     const fresh = entry.id === 'new'
-    wait(true)
+    const version = edits.current
+    inFlight.current = true
+    if (background) auto(true)
+    else wait(true)
     try {
       const result = await api<Entry>(
         '/library' + (fresh ? '' : '/' + encodeURIComponent(entry.id)),
         fresh ? 'POST' : 'PUT',
         {
           section: 'directory',
+          revision: entry.revision,
           title,
           topic: entry.topic.trim(),
           tags: entry.tags,
@@ -549,28 +717,46 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
       )
       if (result.design_json !== designJson && !result.design_draft)
         throw Error('The backend needs the documentation update. Reload after restarting it.')
-      if (fresh) history.replaceState(null, '', url + '?entry=' + result.id)
-      set({
-        ...entry,
+      if (fresh) {
+        history.replaceState(null, '', url + '?entry=' + result.id)
+        lastHref.current = location.href
+      }
+      set((latest) => ({
+        ...latest,
         id: result.id,
+        revision: result.revision,
         published: result.published,
-        title,
-        topic: entry.topic.trim(),
-      })
-      mark(false)
+        ...(!background ? { title, topic: entry.topic.trim() } : {}),
+      }))
+      if (version === edits.current) mark(false)
+      flag(false)
       stage(!publish)
       if (publish) {
         view(true)
         select('')
       }
-      if (!switching) toast.success(publish ? 'Published to documentation' : 'Private draft saved')
+      if (!switching && !background)
+        toast.success(publish ? 'Published to documentation' : 'Private draft saved')
       return result.id
     } catch (e) {
+      flag(true)
       toast.error((e as Error).message)
     } finally {
+      inFlight.current = false
+      auto(false)
       wait(false)
     }
   }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (dirty && !inFlight.current) void save(false)
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  })
   const draft = {
     ...entry,
     title: entry.title.trim() || 'Untitled guide',
@@ -585,34 +771,47 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
         '&tab=' +
         (role === 'atlas:examples' ? 'Examples' : 'Overview')
   return (
-    <div className="designer" data-dock={preview ? undefined : edge}>
+    <div className="designer" inert={loading} data-dock={preview ? undefined : edge}>
       <div ref={bar} className="design-bar">
-        <a href={url} aria-label="All documents">
+        <a
+          href={url}
+          onClick={(e) => {
+            e.preventDefault()
+            go(url)
+          }}
+          aria-label="All documents"
+        >
           <Icon name="arrow_back" />
         </a>
         <strong>Page designer</strong>
+        <ThemeSwitch />
         <small role="status">
-          {dirty
-            ? 'Unsaved changes'
-            : staged
-              ? 'Draft saved'
-              : entry.published
-                ? 'Published'
-                : 'Private'}
+          {autoSaving
+            ? 'Saving draft…'
+            : failed
+              ? 'Save failed'
+              : dirty
+                ? 'Unsaved changes'
+                : staged
+                  ? 'Draft saved'
+                  : entry.published
+                    ? 'Published'
+                    : 'Private'}
         </small>
         {entry.published && !dirty && !staged && (
           <a href={live} target="_blank" rel="noopener">
             View live <Icon name="open_in_new" />
           </a>
         )}
+        {preview && <Viewport size={size} set={resize} />}
         <button onClick={() => view(!preview)}>
           <Icon name={preview ? 'draw' : 'visibility'} />
           {preview ? 'Edit page' : 'Visitor preview'}
         </button>
-        <button disabled={busy} onClick={() => save(false)}>
+        <button disabled={busy || autoSaving} onClick={() => save(false)}>
           Save draft
         </button>
-        <button disabled={busy} className="design-primary" onClick={() => save(true)}>
+        <button disabled={busy || autoSaving} className="design-primary" onClick={() => save(true)}>
           <Icon name="publish" />
           Publish
         </button>
@@ -671,206 +870,309 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
             )}
           </div>
         )}
-        <Docs
-          designer={{ home: url, go }}
-          draft={draft}
-          titleField={
-            !preview && role === 'guide' ? (
-              <input
-                aria-label="Inline page heading"
-                maxLength={180}
-                placeholder="Untitled guide"
-                value={entry.title}
-                onChange={(e) => update({ title: e.target.value })}
-              />
-            ) : null
-          }
+        <div
+          className="preview-surface"
+          style={{ maxWidth: preview ? size : '100%', marginInline: 'auto' }}
         >
-          <div ref={paper} className={'design-sheet ' + (preview ? '' : 'editing')}>
-            <Canvas
-              entry={draft}
-              design={design}
-              overlay={
-                !preview ? (
-                  <div className="float-layer">
-                    <Stickies notes={design.notes} change={(notes) => change({ notes })} />
-                  </div>
-                ) : undefined
-              }
-              edit={
-                preview
-                  ? undefined
-                  : (p, i, node) => {
-                      const selected = active === p.id
-                      const patch = (fields: Partial<Part>) =>
-                        change({
-                          parts: parts.map((part) => (p === part ? { ...part, ...fields } : part)),
-                        })
-                      const layout = blocks.find((b) => b.id === p.refId)
-                      const value =
-                        p.kind === 'body' ? entry.body : layout ? values[layout.id] || '' : p.value
-                      const type = (v: string) =>
-                        p.kind === 'body'
-                          ? update({ body: v })
-                          : layout
-                            ? update({
-                                content_json: JSON.stringify({ ...values, [layout.id]: v }),
-                              })
-                            : patch({ value: v })
-                      return (
-                        <div
-                          id={'part-' + p.id}
-                          className={'design-part ' + (selected ? 'selected' : '')}
-                          onDragOver={(e) => {
-                            if (drag.current) e.preventDefault()
-                          }}
-                          onDrop={(e) => {
-                            if (drag.current) {
-                              e.preventDefault()
-                              move(
-                                parts.findIndex((a) => a.id === drag.current),
-                                i,
-                              )
-                              drag.current = ''
-                            }
-                          }}
-                        >
-                          <div className="part-tools">
-                            <button
-                              draggable
-                              onDragStart={(e) => {
-                                drag.current = p.id
-                                e.dataTransfer.setData('text/plain', p.id)
-                              }}
-                              onDragEnd={() => (drag.current = '')}
-                              aria-label="Drag section"
-                            >
-                              <Icon name="drag_indicator" />
-                            </button>
-                            <button onClick={() => select(selected ? '' : p.id)}>
-                              <Icon name={selected ? 'check' : 'edit'} />
-                              {selected ? 'Done' : 'Edit'}
-                            </button>
-                            <button title="Move up" disabled={!i} onClick={() => move(i, i - 1)}>
-                              <Icon name="arrow_upward" />
-                            </button>
-                            <button
-                              title="Move down"
-                              disabled={i === parts.length - 1}
-                              onClick={() => move(i, i + 1)}
-                            >
-                              <Icon name="arrow_downward" />
-                            </button>
-                            <button
-                              title={p.half ? 'Full width' : 'Half width'}
-                              onClick={() => patch({ half: !p.half })}
-                            >
-                              <Icon name={p.half ? 'width_full' : 'view_column'} />
-                            </button>
-                            {!layout && p.kind !== 'body' && (
+          <Docs
+            designer={{ home: url, go }}
+            draft={draft}
+            titleField={
+              !preview && role === 'guide' ? (
+                <input
+                  aria-label="Inline page heading"
+                  maxLength={180}
+                  placeholder="Untitled guide"
+                  value={entry.title}
+                  onChange={(e) => update({ title: e.target.value })}
+                />
+              ) : null
+            }
+          >
+            <div
+              ref={paper}
+              className={'design-sheet ' + (preview ? '' : 'editing')}
+              onDragOver={(e) => {
+                if (!preview && e.dataTransfer.types.includes('Files')) e.preventDefault()
+              }}
+              onDrop={async (e) => {
+                if (preview) return
+                const file = e.dataTransfer.files[0]
+                if (!file) return
+                e.preventDefault()
+                const target = dropPoint(paper.current, e.clientX, e.clientY)
+                try {
+                  const value = await encode(file)
+                  insert('image', target, {
+                    value,
+                    label: file.name.replace(/\.[^.]+$/, ''),
+                  })
+                } catch (error) {
+                  toast.error((error as Error).message)
+                }
+              }}
+            >
+              <Canvas
+                entry={draft}
+                design={design}
+                overlay={
+                  !preview ? (
+                    <div className="float-layer">
+                      <Stickies notes={design.notes} change={(notes) => change({ notes })} />
+                    </div>
+                  ) : undefined
+                }
+                edit={
+                  preview
+                    ? undefined
+                    : (p, i, node) => {
+                        const selected = active === p.id
+                        const patch = (fields: Partial<Part>) =>
+                          change({
+                            parts: parts.map((part) =>
+                              p === part ? { ...part, ...fields } : part,
+                            ),
+                          })
+                        const layout = blocks.find((b) => b.id === p.refId)
+                        const value =
+                          p.kind === 'body'
+                            ? entry.body
+                            : layout
+                              ? values[layout.id] || ''
+                              : p.value
+                        const type = (v: string) =>
+                          p.kind === 'body'
+                            ? update({ body: v })
+                            : layout
+                              ? update({
+                                  content_json: JSON.stringify({
+                                    ...values,
+                                    [layout.id]: v,
+                                  }),
+                                })
+                              : patch({ value: v })
+                        return (
+                          <div
+                            id={'part-' + p.id}
+                            className={'design-part ' + (selected ? 'selected' : '')}
+                            onDragOver={(e) => {
+                              if (drag.current) e.preventDefault()
+                            }}
+                            onDrop={(e) => {
+                              if (drag.current) {
+                                e.preventDefault()
+                                move(
+                                  parts.findIndex((a) => a.id === drag.current),
+                                  i,
+                                )
+                                drag.current = ''
+                              }
+                            }}
+                          >
+                            <div className="part-tools">
                               <button
-                                title="Remove section"
-                                onClick={() => {
-                                  undo({ part: p, i })
-                                  change({ parts: parts.filter((x) => x !== p) })
-                                  select('')
+                                draggable
+                                onDragStart={(e) => {
+                                  drag.current = p.id
+                                  e.dataTransfer.setData('text/plain', p.id)
+                                }}
+                                onDragEnd={() => (drag.current = '')}
+                                aria-label="Drag section"
+                              >
+                                <Icon name="drag_indicator" />
+                              </button>
+                              <button onClick={() => select(selected ? '' : p.id)}>
+                                <Icon name={selected ? 'check' : 'edit'} />
+                                {selected ? 'Done' : 'Edit'}
+                              </button>
+                              <button title="Move up" disabled={!i} onClick={() => move(i, i - 1)}>
+                                <Icon name="arrow_upward" />
+                              </button>
+                              <button
+                                title="Move down"
+                                disabled={i === parts.length - 1}
+                                onClick={() => move(i, i + 1)}
+                              >
+                                <Icon name="arrow_downward" />
+                              </button>
+                              <button
+                                title={p.half ? 'Full width' : 'Half width'}
+                                onClick={() => patch({ half: !p.half, span: p.half ? 6 : 3 })}
+                              >
+                                <Icon name={p.half ? 'width_full' : 'view_column'} />
+                              </button>
+                              {!layout && p.kind !== 'body' && (
+                                <button
+                                  title="Duplicate section"
+                                  onClick={() => {
+                                    const clone = {
+                                      ...p,
+                                      id: crypto.randomUUID(),
+                                    }
+                                    const next = parts.slice()
+                                    next.splice(i + 1, 0, clone)
+                                    change({ parts: next })
+                                    select(clone.id)
+                                  }}
+                                >
+                                  <Icon name="content_copy" />
+                                </button>
+                              )}
+                              {!layout && p.kind !== 'body' && (
+                                <button
+                                  title="Remove section"
+                                  onClick={() => {
+                                    undo({ part: p, i })
+                                    change({
+                                      parts: parts.filter((x) => x !== p),
+                                    })
+                                    select('')
+                                  }}
+                                >
+                                  <Icon name="delete" />
+                                </button>
+                              )}
+                            </div>
+                            {!selected ? (
+                              <div
+                                className="part-read"
+                                onClick={(e) => {
+                                  if (!(e.target as HTMLElement).closest('a,button,summary,video'))
+                                    select(p.id)
                                 }}
                               >
-                                <Icon name="delete" />
-                              </button>
-                            )}
-                          </div>
-                          {!selected ? (
-                            <div
-                              className="part-read"
-                              onClick={(e) => {
-                                if (!(e.target as HTMLElement).closest('a,button,summary,video'))
-                                  select(p.id)
-                              }}
-                            >
-                              {node}
-                            </div>
-                          ) : (
-                            <div className="part-form">
-                              {p.kind === 'body' || p.kind === 'text' ? (
-                                <Rich
-                                  value={value}
-                                  change={type}
-                                  placeholder="Write here or type / for commands"
-                                />
-                              ) : p.kind === 'image' ? (
-                                <>
-                                  <PicturePicker
-                                    replace={!!value}
-                                    onPick={(pic) => patch({ value: pic.src, label: pic.alt })}
+                                {node}
+                              </div>
+                            ) : (
+                              <div className="part-form">
+                                <details className="part-properties">
+                                  <summary>Layout & style</summary>
+                                  <Choice
+                                    label="Section width"
+                                    value={String(p.span || (p.half ? 3 : 6))}
+                                    options={[
+                                      ['6', 'Full'],
+                                      ['4', 'Two thirds'],
+                                      ['3', 'Half'],
+                                      ['2', 'One third'],
+                                    ]}
+                                    onChange={(v) => patch({ span: +v, half: v === '3' })}
                                   />
-                                  {value && (
-                                    <input
-                                      aria-label="Caption"
-                                      value={p.label}
-                                      onChange={(e) => patch({ label: e.target.value })}
-                                    />
+                                  <StyleFields value={p} change={patch} />
+                                  {p.kind === 'image' && (
+                                    <label>
+                                      Image width{' '}
+                                      <input
+                                        type="range"
+                                        min={15}
+                                        max={100}
+                                        value={p.imageWidth || 100}
+                                        onChange={(e) => patch({ imageWidth: +e.target.value })}
+                                      />
+                                    </label>
                                   )}
-                                </>
-                              ) : p.kind === 'link' || p.kind === 'video' ? (
-                                <>
+                                </details>
+                                {(p.kind === 'accordion' || p.kind === 'callout') && (
                                   <input
-                                    placeholder={
-                                      p.kind === 'video'
-                                        ? 'YouTube, Vimeo or HTTPS video URL'
-                                        : 'https://'
-                                    }
-                                    aria-label="Reference URL"
-                                    value={value}
-                                    onChange={(e) => type(e.target.value)}
-                                  />
-                                  <input
-                                    placeholder="Display title"
+                                    placeholder="Section label"
                                     value={p.label || ''}
                                     onChange={(e) => patch({ label: e.target.value })}
                                   />
-                                </>
-                              ) : p.kind === 'divider' || layout?.type === 'divider' ? null : (
-                                <>
-                                  {p.kind === 'code' && (
+                                )}
+                                {(p.kind === 'link' || p.kind === 'video') && (
+                                  <input
+                                    placeholder="Reference description"
+                                    value={p.description || ''}
+                                    onChange={(e) => patch({ description: e.target.value })}
+                                  />
+                                )}
+                                {p.kind === 'body' || p.kind === 'text' ? (
+                                  <Rich
+                                    value={value}
+                                    change={type}
+                                    placeholder="Write here or type / for commands"
+                                  />
+                                ) : p.kind === 'image' ? (
+                                  <>
+                                    <PicturePicker
+                                      replace={!!value}
+                                      onPick={(pic) =>
+                                        patch({
+                                          value: pic.src,
+                                          label: pic.alt,
+                                        })
+                                      }
+                                    />
+                                    {value && (
+                                      <input
+                                        aria-label="Caption"
+                                        value={p.label}
+                                        onChange={(e) => patch({ label: e.target.value })}
+                                      />
+                                    )}
+                                  </>
+                                ) : p.kind === 'link' || p.kind === 'video' ? (
+                                  <>
                                     <input
-                                      placeholder="Language"
+                                      placeholder={
+                                        p.kind === 'video'
+                                          ? 'YouTube, Vimeo or HTTPS video URL'
+                                          : 'https://'
+                                      }
+                                      aria-label="Reference URL"
+                                      value={value}
+                                      onChange={(e) => type(e.target.value)}
+                                    />
+                                    <input
+                                      placeholder="Display title"
                                       value={p.label || ''}
                                       onChange={(e) => patch({ label: e.target.value })}
                                     />
-                                  )}
-                                  {p.kind === 'sticky' && (
-                                    <div className="swatches">
-                                      {(['lemon', 'mint', 'rose', 'sky'] as const).map((color) => (
-                                        <button
-                                          key={color}
-                                          aria-label={color}
-                                          aria-pressed={color === p.color}
-                                          className={color}
-                                          onClick={() => patch({ color })}
-                                        />
-                                      ))}
-                                    </div>
-                                  )}
-                                  <textarea
-                                    aria-label="Section content"
-                                    rows={p.kind === 'heading' ? 1 : 3}
-                                    value={value}
-                                    placeholder={layout?.label || 'Add ' + p.kind}
-                                    onChange={(e) => type(e.target.value)}
-                                  />
-                                </>
-                              )}
-                              {p.kind !== 'body' && p.kind !== 'text' && node}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    }
-              }
-            />
-          </div>
-        </Docs>
+                                  </>
+                                ) : p.kind === 'divider' || layout?.type === 'divider' ? null : (
+                                  <>
+                                    {p.kind === 'code' && (
+                                      <input
+                                        placeholder="Language"
+                                        value={p.label || ''}
+                                        onChange={(e) => patch({ label: e.target.value })}
+                                      />
+                                    )}
+                                    {p.kind === 'sticky' && (
+                                      <div className="swatches">
+                                        {(['lemon', 'mint', 'rose', 'sky'] as const).map(
+                                          (color) => (
+                                            <button
+                                              key={color}
+                                              aria-label={color}
+                                              aria-pressed={color === p.color}
+                                              className={color}
+                                              onClick={() => patch({ color })}
+                                            />
+                                          ),
+                                        )}
+                                      </div>
+                                    )}
+                                    <textarea
+                                      aria-label="Section content"
+                                      rows={p.kind === 'heading' ? 1 : 3}
+                                      value={value}
+                                      placeholder={layout?.label || 'Add ' + p.kind}
+                                      onChange={(e) => type(e.target.value)}
+                                    />
+                                  </>
+                                )}
+                                {p.kind !== 'body' && p.kind !== 'text' && node}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      }
+                }
+              />
+            </div>
+          </Docs>
+        </div>
         {!preview && (
           <Toolbar
             edge={edge}
@@ -889,6 +1191,23 @@ function Editor({ original, directory }: { original: Entry; directory: Row[] }) 
                   place={(target) => insert(kind, target)}
                 />
               ))}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button aria-label="More blocks">
+                    <Icon name="add_circle" />
+                    More
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content className="popover" sideOffset={10}>
+                    {(['table', 'callout', 'checklist', 'accordion', 'quote'] as const).map((k) => (
+                      <DropdownMenu.Item key={k} onSelect={() => insert(k)}>
+                        {k.charAt(0).toUpperCase() + k.slice(1)}
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
               {removed && (
                 <ToolButton
                   label="Restore"

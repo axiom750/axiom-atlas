@@ -1,11 +1,11 @@
-import { useState, useRef, useLayoutEffect, lazy, Suspense } from 'react'
+import { useState, useRef, useLayoutEffect } from 'react'
 import { toast } from 'sonner'
 import { Trash2, Check, LoaderCircle, RotateCcw, Settings2 } from 'lucide-react'
 import { api, diaryBody, diaryTag, today, type Entry, type Sticky } from './api'
 import { Button, useDecision } from './components/ui'
 import { Stamp, Stickies, position, StickyPad } from './Diary'
 import { useGuard, type LeaveRef } from './Writer'
-const Rich = lazy(() => import('./Rich'))
+import Rich from './Rich'
 
 export default function Notebook({
   entry,
@@ -35,6 +35,7 @@ export default function Notebook({
   const latest = useRef(draft)
   const stored = useRef(draft)
   const id = useRef(entry?.id)
+  const revision = useRef(entry?.revision)
   const timer = useRef<number | undefined>(undefined)
   const saving = useRef<Promise<boolean> | null>(null)
   const pendingDelete = useRef(false)
@@ -61,6 +62,7 @@ export default function Notebook({
           '/library' + (id.current ? '/' + id.current : ''),
           id.current ? 'PUT' : 'POST',
           {
+            revision: revision.current,
             section: 'digest',
             published: false,
             title: snapshot.title.trim() || 'Notes for ' + stamp.date,
@@ -70,6 +72,7 @@ export default function Notebook({
           },
         )
         id.current = page.id
+        revision.current = page.revision
         stored.current = snapshot
         onSaved.current(page)
       }
@@ -202,10 +205,13 @@ export default function Notebook({
           ref={paper}
           className="paper-body"
           style={{
-            minHeight: Math.max(
-              640,
-              ...draft.notes.map((n, i) => position(n, i).y + position(n, i).height + 50),
-            ),
+            minHeight:
+              'max(var(--photo-bottom, 0px), ' +
+              Math.max(
+                640,
+                ...draft.notes.map((n, i) => position(n, i).y + position(n, i).height + 50),
+              ) +
+              'px)',
           }}
         >
           <Stickies notes={draft.notes} change={(notes) => change({ notes })} />
@@ -217,13 +223,12 @@ export default function Notebook({
               onChange={(e) => change({ body: e.target.value })}
             />
           ) : (
-            <Suspense fallback="Opening page…">
-              <Rich
-                value={draft.body}
-                change={(body) => change({ body })}
-                placeholder="Write here, or type / for commands…"
-              />
-            </Suspense>
+            <Rich
+              diary
+              value={draft.body}
+              change={(body) => change({ body })}
+              placeholder="Write here, or type / for commands…"
+            />
           )}
         </div>
       </div>

@@ -1,0 +1,38 @@
+# AxiomAtlas handoff
+
+## Latest changes
+
+- **Notes images** can be dragged by their surface and resized from any corner with the aspect ratio preserved. The controls support arrow keys and Shift for precise placement. Use Return image to text to put a photo back inline. Existing inline images keep their placement until moved. `NoteImage.tsx` writes position and width to the Markdown image title during an editor transaction. This requires no new table or migration. The embedded image and its placement still count toward the page limit.
+- **Workspace sidebar** uses a 264-pixel desktop default when no custom width is stored. Shorter rows, a smaller footer and the globe shortcut beside Design docs give more height to the page tree. The right edge still resizes the sidebar.
+- **Page navigation** keeps the current page visible while fetching the next one. The workspace and public reader cancel superseded requests. Public reader links and designer tabs use browser history in place. Designer switches continue to save private drafts before leaving. The Markdown reader fills in content before paint. Moving between the public site, workspace and designer still opens the respective application entry point.
+- **Regression checks** passed in Chrome for pointer movement, proportional resizing, arrow-key movement, saved geometry after reload, inline conversion, a 390-pixel viewport, navigation with a delayed response, public navigation without a reload, and designer tab history with private drafts. See `frontend/tests/workflow.mjs`. Screenshots include `frontend/test-results/diary-photo.png` and `frontend/test-results/sidebar.png`.
+
+## What changed
+
+- The public reader, Study desk and designer use a shared Light, Dark and System switch. The appearance drawer and per-theme settings are gone. Sun and moon set a fixed palette. The monitor follows the device. Selection is local to the browser. See `frontend/public/theme.js`, `Theme.tsx`, `theme.css` and the reader and workspace styles.
+- `Docs.tsx`, `ReaderTools.tsx` and `Reading.tsx` add reading progress, outline navigation, heading links and image viewing. `App.tsx` and `Search.tsx` cover the Study desk, resizable sidebar, pinned topics and search. The workspace remains separate from the public reader.
+- `Diary.tsx`, `Notebook.tsx`, `Rich.tsx`, `Images.tsx` and `Writer.tsx` improve date navigation, sticky handling, slash commands and image insertion. Notes autosaves. The original Directory, Digest and Cheatsheets editor still requires an explicit save.
+- `Designer.tsx`, `Canvas.tsx`, `SectionStyle.tsx` and `Studio.tsx` support section duplication and styling, additional column widths and preview sizes. The designer autosaves private drafts once title and topic are filled in. Use Visitor preview and then Publish. Saving a public lesson in the original Directory editor still changes the live version immediately.
+- The library DTO, repository and service support optimistic locking via Flyway V7. Stale versioned updates return 409. Legacy writes without a revision are still accepted. Optional template settings use existing JSON storage. The service also validates design payloads.
+- Gradle can bundle the frontend. The frontend controller and security configuration serve the shell and its assets. The prod profile configures secure cookies, session timeout and compression. The CI workflow builds the release and includes a PostgreSQL smoke test.
+
+## Checks completed locally
+
+| Check | Observation |
+| --- | --- |
+| Spring Boot | All 8 tests passed across API security, Markdown and layout workflow suites. |
+| Build | TypeScript, Vite and the bundled Spring Boot JAR built successfully. |
+| Chrome workflow | Passed sign-in, public isolation, theme switching, OS changes, reload and cross-tab synchronization, draft isolation, preview, publishing, dragging, diary autosave, sticky resizing, image persistence and layout reuse. No unexpected errors in the workflow. |
+| Responsive checks | Homepage overflow checked at 1920, 1440, 1366, 1024, 768, 390 and 360 CSS pixels. These are viewport simulations. |
+| Packaged release | An isolated PostgreSQL instance applied all seven migrations. The prod JAR returned 200 for the three UI entry routes, public feed, JavaScript bundle and theme script. Anonymous library access returned 401. The test cluster was stopped and removed. |
+| Local startup | Restarted the H2 backend. Public feed returned 200 directly on 8081 and through 5173. Theme and admin routes loaded through Vite. Anonymous library request returned 401. |
+
+Screenshots are local test artifacts under `frontend/test-results`. Compare `baseline/docs.png` with `docs.png`, `docs-dark.png` and `mobile.png`. See also `study-desk.png`, `design.png`, `diary.png` and `studio.png`. Running the browser tests can overwrite screenshots.
+
+The latest local headless Chrome run against Vite recorded first contentful paint at 892 ms, layout shift of approximately 0.00062 before viewport resizing and a median of 3 ms from input to the second animation frame in a small sample. This timing does not measure field INP. Total uncompressed JavaScript across all compiled chunks went from 1,595,107 to 1,631,337 bytes (+2.3%). The initial page loads a subset of these chunks.
+
+## Remaining work
+
+- No commit, push, deployment or Supabase transfer was performed. Local data remains in file-backed H2. Follow the [release instructions](README.md#packaged-release) for packaging. Verify the hosted HTTPS origin, secure sign-in, proxy limits, backups and restore procedure before going live.
+- Check real mobile devices, other browser engines, accessibility with assistive technology and field performance. The local Chrome measurements are not a production performance guarantee.
+- Nested groups, freely resizable column dividers, full image cropping and separate attachment storage remain open. Embedded images still count toward page limits. Conflict resolution is manual.

@@ -1,15 +1,9 @@
-import { useEffect, useState } from 'react'
+import { ReaderTools } from './ReaderTools'
+import { ThemeSwitch } from './Theme'
+import { Loader } from './components/Loader'
+import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent } from 'react'
 import { Command } from 'cmdk'
-import {
-  Search,
-  Sun,
-  Moon,
-  ArrowRight,
-  ChevronRight,
-  Maximize2,
-  Minimize2,
-  BookOpen,
-} from 'lucide-react'
+import { Search, ArrowRight, ChevronRight, Maximize2, Minimize2, BookOpen } from 'lucide-react'
 import { Canvas, Icon } from './Canvas'
 import { api, readBlocks, type Row, type Entry } from './api'
 import { catalog, key, placementFor } from './topics'
@@ -23,10 +17,14 @@ function routes(home: string) {
     entryUrl: (id: string) => home + '?entry=' + encodeURIComponent(id),
   }
 }
-function Lesson({ row }: { row: Row }) {
-  const [entry, set] = useState<Entry>()
+function Lesson({ row, initial }: { row: Row; initial?: Entry }) {
+  const [entry, set] = useState<Entry | undefined>(initial)
   const [error, fail] = useState('')
   useEffect(() => {
+    if (initial) {
+      set(initial)
+      return
+    }
     let active = true
     api<Entry>('/learn/' + encodeURIComponent(row.id))
       .then((x) => {
@@ -38,11 +36,18 @@ function Lesson({ row }: { row: Row }) {
     return () => {
       active = false
     }
-  }, [row.id])
-  if (!entry) return <p role="status">{error || 'Loading…'}</p>
-  if (entry.design_json) return <Canvas entry={entry} />
+  }, [row.id, initial])
+  if (!entry) return error ? <p role="alert">{error}</p> : <Loader />
+  if (entry.design_json)
+    return (
+      <>
+        <ReaderTools />
+        <Canvas entry={entry} />
+      </>
+    )
   return (
     <div className="prose">
+      <ReaderTools />
       {entry.layout_json ? (
         <Blocks
           blocks={readBlocks(entry.layout_json)}
@@ -156,11 +161,13 @@ export default function Docs({
 } = {}) {
   const home = designer?.home || '/'
   const { topicUrl, entryUrl } = routes(home)
-  const params = new URLSearchParams(location.search)
+  const [{ params, entry }, showPage] = useState<{
+    params: URLSearchParams
+    entry?: Entry
+  }>(() => ({ params: new URLSearchParams(location.search) }))
   const [feed, set] = useState<Row[]>([])
   const rows = draft ? [draft, ...feed.filter((r) => r.id !== draft.id)] : feed
-  const [status, message] = useState('Loading documentation…')
-  const [dark, theme] = useState(localStorage.theme === 'dark')
+  const [status, message] = useState<string | null>(draft ? '' : null)
   const [search, find] = useState<string | null>(null)
   const [focus, expand] = useState(false)
   useEffect(() => {
@@ -191,31 +198,91 @@ export default function Docs({
       window.removeEventListener('docs-search', concept)
     }
   }, [])
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    localStorage.theme = dark ? 'dark' : 'light'
-  }, [dark])
+
   const topics = catalog(rows)
-  const role = draft && placementFor(draft.tags)
-  const id = draft ? (role === 'guide' ? draft.id : null) : params.get('entry')
-  const lesson = rows.find((r) => r.id === id)
-  const name = draft ? draft.topic : id ? lesson?.topic : params.get('topic')
-  const topic = topics.find((t) => key(t.name) === key(name || ''))
-  const pages = rows.filter((r) => key(r.topic) === key(name || ''))
-  const latest = (role: string) =>
-    pages
-      .filter((r) => placementFor(r.tags) === role)
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0]
-  const overview = latest('atlas:overview')
-  const examples = latest('atlas:examples')
-  const guides = pages.filter((r) => r !== overview && r !== examples)
-  const tab = draft
-    ? role === 'atlas:examples'
-      ? 'Examples'
-      : 'Overview'
-    : params.get('tab') || 'Overview'
-  const current =
-    lesson || (tab === 'Overview' ? overview : tab === 'Examples' ? examples : undefined)
+  const counts = new Map<string, number>()
+  for (const r of rows)
+    if (placementFor(r.tags) === 'guide')
+      counts.set(key(r.topic), (counts.get(key(r.topic)) || 0) + 1)
+  function guideCount(name: string) {
+    const n = counts.get(key(name)) || 0
+    return n === 0 ? 'Overview' : n === 1 ? '1 guide' : n + ' guides'
+  }
+  function resolve(params: URLSearchParams) {
+    const role = draft && placementFor(draft.tags)
+    const id = draft ? (role === 'guide' ? draft.id : null) : params.get('entry')
+    const lesson = rows.find((r) => r.id === id)
+    const name = draft ? draft.topic : id ? lesson?.topic : params.get('topic')
+    const topic = topics.find((t) => key(t.name) === key(name || ''))
+    const pages = rows.filter((r) => key(r.topic) === key(name || ''))
+    const latest = (role: string) =>
+      pages
+        .filter((r) => placementFor(r.tags) === role)
+        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0]
+    const overview = latest('atlas:overview')
+    const examples = latest('atlas:examples')
+    const guides = pages.filter((r) => r !== overview && r !== examples)
+    const cursor = guides.findIndex((r) => r.id === id)
+    const tab = draft
+      ? role === 'atlas:examples'
+        ? 'Examples'
+        : 'Overview'
+      : params.get('tab') || 'Overview'
+    const current =
+      lesson || (tab === 'Overview' ? overview : tab === 'Examples' ? examples : undefined)
+    return {
+      id,
+      lesson,
+      topic,
+      guides,
+      cursor,
+      tab,
+      current,
+      overview,
+      examples,
+      name,
+    }
+  }
+  const { id, lesson, topic, guides, cursor, tab, current, overview, examples, name } =
+    resolve(params)
+  const pending = useRef<AbortController | null>(null)
+  async function visit(href: string, push = true) {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const target = new URL(href, location.origin)
+    const row = resolve(target.searchParams).current
+    try {
+      const entry = row
+        ? await api<Entry>(
+            '/learn/' + encodeURIComponent(row.id),
+            'GET',
+            undefined,
+            controller.signal,
+          )
+        : undefined
+      if (controller.signal.aborted) return
+      if (push) history.pushState(null, '', href)
+      showPage({ params: target.searchParams, entry })
+    } catch {
+      if (!controller.signal.aborted) location.assign(href)
+    }
+  }
+  const back = useEffectEvent(() => {
+    void visit(location.href, false)
+  })
+  useEffect(() => {
+    if (designer || draft) return
+    const read = () => back()
+    window.addEventListener('popstate', read)
+    return () => {
+      pending.current?.abort()
+      window.removeEventListener('popstate', read)
+    }
+  }, [!!designer, !!draft])
+  useLayoutEffect(() => {
+    if (!designer && !draft && !location.hash) window.scrollTo(0, 0)
+  }, [params])
   useEffect(() => {
     document.title = (lesson?.title || topic?.name || 'Documentation') + ' · AxiomAtlas'
   }, [lesson, topic])
@@ -224,7 +291,7 @@ export default function Docs({
       className="docs"
       onClick={(e) => {
         if (
-          !designer ||
+          (!designer && !!draft) ||
           e.defaultPrevented ||
           e.button !== 0 ||
           e.ctrlKey ||
@@ -235,9 +302,18 @@ export default function Docs({
           return
         const link = (e.target as Element).closest('a')
         const href = link?.getAttribute('href')
-        if (!link || !href || !(href === home || href.startsWith(home + '?'))) return
+        if (
+          !link ||
+          link.target ||
+          link.hasAttribute('download') ||
+          !href ||
+          !(href === home || href.startsWith(home + '?'))
+        )
+          return
         e.preventDefault()
-        if (!link.hasAttribute('aria-current')) designer.go(href)
+        if (designer) {
+          if (!link.hasAttribute('aria-current')) designer.go(href)
+        } else void visit(href)
       }}
     >
       <div className="doc-top">
@@ -251,9 +327,7 @@ export default function Docs({
             <span>Search documentation</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <button aria-label="Switch theme" onClick={() => theme(!dark)}>
-            {dark ? <Sun /> : <Moon />}
-          </button>
+          {!designer && <ThemeSwitch />}
         </div>
       </div>
       {!id && !name ? (
@@ -265,17 +339,46 @@ export default function Docs({
                 <h1>Documentation</h1>
                 <p>Explore the stack, from your first line of Java to your next deployment.</p>
               </div>
-              <svg aria-hidden="true" viewBox="0 0 360 200" fill="none">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <path
-                    key={i}
-                    transform={'translate(0 ' + i * 8 + ')'}
-                    d="M38 58 180 2 322 58 180 114Z"
-                    stroke={i % 4 === 0 ? '#acffad' : '#54c9aa'}
-                    opacity={1 - i * 0.052}
-                    fill="#054435"
-                    fillOpacity=".19"
-                  />
+              <svg aria-hidden="true" viewBox="0 0 420 230" fill="none">
+                <defs>
+                  <linearGradient id="sheet" x2="1" y2="1">
+                    <stop stopColor="#a7ffdd" stopOpacity=".4" />
+                    <stop offset=".64" stopColor="#2cbaa1" stopOpacity=".12" />
+                    <stop offset="1" stopColor="#89ffe5" stopOpacity=".6" />
+                  </linearGradient>
+                  <pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse">
+                    <circle cx="5" cy="5" r="1" fill="#a3edcd" opacity=".4" />
+                  </pattern>
+                </defs>
+                <rect width="420" height="230" fill="url(#mesh)" />
+                <g stroke="#68d5b5" opacity=".75">
+                  <path d="M5 75h55l84 42m171-15 75-37h25M25 165h44l82-41m249 51h-50l-63-32" />
+                  <path d="M210 4v222" strokeDasharray="3 6" />
+                </g>
+                {[2, 1, 0].map((i) => (
+                  <g key={i} transform={'translate(0 ' + i * 41 + ')'}>
+                    <path d="M58 75 210 7l152 68-152 68Z" fill="#093d37" stroke="#79e2bf" />
+                    <path
+                      d="M58 75 210 7l152 68-152 68Z"
+                      fill="url(#sheet)"
+                      stroke={i === 0 ? '#b4fbd5' : '#51b69c'}
+                    />
+                  </g>
+                ))}
+                <g stroke="#caf9db" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m184 61-31 14 31 14m52-28 31 14-31 14m-8-42-36 56" />
+                </g>
+                {[
+                  [60, 75],
+                  [390, 65],
+                  [69, 165],
+                  [350, 175],
+                  [210, 143],
+                ].map(([cx, cy]) => (
+                  <g key={cx}>
+                    <circle cx={cx} cy={cy} r="8" fill="#91fbc9" opacity=".16" />
+                    <circle cx={cx} cy={cy} r="3" fill="#c1ffb4" />
+                  </g>
                 ))}
               </svg>
             </div>
@@ -293,12 +396,30 @@ export default function Docs({
                     <Icon name="north_east" />
                   </div>
                   <p>{t.intro}</p>
+                  <small className="doc-total">{guideCount(t.name)}</small>
                 </a>
               ))}
             </div>
-            {status && <p role="status">{status}</p>}
+            {status === null ? <Loader /> : status && <p role="alert">{status}</p>}
+            {feed.length > 0 && (
+              <section className="recent-docs">
+                <h2>Recently updated</h2>
+                {feed.slice(0, 5).map((r) => (
+                  <a href={entryUrl(r.id)} key={r.id}>
+                    <small>{r.topic}</small>
+                    <strong>{r.title}</strong>
+                    <time dateTime={r.updated_at}>
+                      {new Date(r.updated_at).toLocaleDateString()}
+                    </time>
+                    <Icon name="arrow_forward" />
+                  </a>
+                ))}
+              </section>
+            )}
           </div>
         </>
+      ) : status === null ? (
+        <Loader />
       ) : !topic ? (
         <div className="doc-wrap doc-home">
           <h2>{status || 'Page unavailable'}</h2>
@@ -355,7 +476,27 @@ export default function Docs({
               <p>{status}</p>
             ) : current ? (
               <>
-                {draft ? children : <Lesson key={current.id} row={current} />}
+                {draft ? (
+                  children
+                ) : (
+                  <Lesson
+                    key={current.id}
+                    row={current}
+                    initial={entry?.id === current.id ? entry : undefined}
+                  />
+                )}
+                {lesson && !draft && cursor >= 0 && (
+                  <div className="doc-pager">
+                    {[guides[cursor - 1], guides[cursor + 1]].map((r, i) =>
+                      r ? (
+                        <a key={r.id} href={entryUrl(r.id)}>
+                          <small>{i ? 'Next guide' : 'Previous guide'}</small>
+                          {r.title}
+                        </a>
+                      ) : null,
+                    )}
+                  </div>
+                )}
                 {!lesson && guides.length > 0 && (
                   <a className="doc-next" href={topicUrl(topic.name) + '&tab=Guides'}>
                     Explore guides <ArrowRight />
@@ -412,7 +553,7 @@ export default function Docs({
           go={(href) => {
             find(null)
             if (designer) designer.go(href)
-            else location.assign(href)
+            else void visit(href)
           }}
           initial={search}
           rows={rows}

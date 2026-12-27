@@ -46,6 +46,7 @@ public class LibraryService {
     }
 
     public Map<String,Object> create(Draft d) {
+        validateDesign(d);
         String id=UUID.randomUUID().toString();
         String layout = publishedLayout(d);
         PageContent page = pageContent(d, layout);
@@ -55,6 +56,7 @@ public class LibraryService {
     }
 
     public Map<String,Object> update(String id, Draft d) {
+        validateDesign(d);
         Map<String,Object> priorEntry=repository.read(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         boolean prior=Boolean.TRUE.equals(priorEntry.get("published"));
@@ -63,6 +65,8 @@ public class LibraryService {
         PageContent page=pageContent(d,(String)priorEntry.get("layout_json"));
         if (!d.section().equals(priorEntry.get("section")))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (!repository.claimRevision(id, d.revision()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (Boolean.TRUE.equals(d.stageOnly())) {
             if (!"directory".equals(d.section()) || d.designJson()==null)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -86,6 +90,43 @@ public class LibraryService {
     private List<Map<String,Object>> search(String q, boolean visitor) {
         if (q.length()>250) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return repository.search(q, visitor);
+    }
+
+    private void validateDesign(Draft draft) {
+        if (draft.designJson() == null && !Boolean.TRUE.equals(draft.stageOnly())) return;
+        if (!"directory".equals(draft.section()) || draft.designJson() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        try {
+            Map<String, Object> design = json.readValue(draft.designJson(), new TypeReference<>() {});
+            if (design == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            if (design.isEmpty()) return; // Existing empty design uses the Markdown fallback.
+            if (!(design.get("parts") instanceof List<?> parts) || !(design.get("notes") instanceof List<?> notes))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            Set<String> ids = new HashSet<>();
+            for (Object raw : parts) {
+                if (!(raw instanceof Map<?,?> part) || !(part.get("id") instanceof String id)
+                        || id.isBlank() || !ids.add(id) || !(part.get("kind") instanceof String kind)
+                        || !(part.get("value") instanceof String value))
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                if (Boolean.TRUE.equals(draft.published()) && !Boolean.TRUE.equals(draft.stageOnly())
+                        && ("link".equals(kind) || "video".equals(kind))) {
+                    java.net.URI uri = java.net.URI.create(value.strip());
+                    if (uri.getHost() == null || !("https".equalsIgnoreCase(uri.getScheme())
+                            || "http".equalsIgnoreCase(uri.getScheme())))
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                }
+            }
+            ids.clear();
+            for (Object raw : notes) {
+                if (!(raw instanceof Map<?,?> note) || !(note.get("id") instanceof String id)
+                        || id.isBlank() || !ids.add(id) || !(note.get("text") instanceof String)
+                        || !(note.get("color") instanceof String color)
+                        || !Set.of("lemon","mint","rose","sky").contains(color))
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+        } catch (JacksonException | IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid document design");
+        }
     }
 
     private boolean visible(Draft draft, boolean fallback) {

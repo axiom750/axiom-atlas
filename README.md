@@ -2,6 +2,10 @@
 
 The home page shows public documentation for everyone, including signed-in readers. Bookmark [the private workspace](http://127.0.0.1:5173/admin) to sign in. The public site has no sign-in link. Configure your production frontend host to serve the app entry point for direct visits to /admin and /admin/design.
 
+## Appearance
+
+Use the sun for **Light**, moon for **Dark** or monitor for **System**. Each applies immediately to the reader, workspace and designer across open tabs on the same origin. System follows your device as it changes. A new browser starts in System mode. Existing light and dark selections are respected. The selection stays in your browser and does not affect what you publish.
+
 ## Design and publish documentation
 
 Open **Design docs** in the workspace or go to [the designer](http://127.0.0.1:5173/admin/design). Choose a topic overview, examples, an existing Directory page or **New document**. The title, topic and placement determine where a document appears. Documents can be guides, topic overviews or examples. The most recently updated published overview and examples replace each topic's defaults. Earlier published entries remain accessible as guides.
@@ -10,7 +14,7 @@ Open **Design docs** in the workspace or go to [the designer](http://127.0.0.1:5
 - Select a section to edit it in place. Drag a tool or Restore from the toolbar onto the page. Drop at the highlighted line to insert above or below, or along the left or right edge of a single section to place two sections side by side on desktop. Press Escape to cancel. Clicking a tool inserts it after the selected section. Drag sections by their handles or use the arrow controls. Two adjacent half-width sections share a row.
 - Drag any of the four colored pads onto the page. Drag the tape to move a sticky and its corners to resize it. On narrow screens, published stickies stack below the text for readability.
 - Drag the dotted toolbar grip toward any edge. Release to snap to the highlighted edge or press Escape to cancel. With the grip focused, use the arrow keys to dock directly. This preference stays in the browser.
-- **Save draft** keeps a revision private. **Visitor preview** uses the visitor layout with your unsaved changes. **Publish** replaces the live page. **View live** opens it in another tab. Save before navigating away.
+- Once a document has a topic and title, the designer saves a private draft after 800 ms of inactivity. Use **Save draft** or Ctrl+S / Cmd+S to save immediately. Wait for confirmation before closing. **Visitor preview** shows your pending changes. **Publish** replaces the live page. **View live** opens it in another tab.
 - The designer accepts PNG, JPEG and WebP uploads and compresses them for inline storage. Video sections support YouTube and Vimeo embeds, direct HTTPS MP4 and WebM URLs, and links to other hosts. Publishing an embed allows the reader's browser to contact its provider.
 
 The original Directory editor still saves a public lesson immediately. Use **Design page** when you need to stage changes. To withdraw a published page, clear **Public lesson** in the original editor and save. Avoid editing the same page in both editors at once.
@@ -18,7 +22,7 @@ The original Directory editor still saves a public lesson immediately. Use **Des
 ## Reading and writing
 
 - Press Ctrl+K or Cmd+K to find a page, topic or concept. Choose a topic or concept to see related pages, commands and bookmarks. The search index loads on demand and stays in memory.
-- Press Ctrl+\ or Cmd+\ for focus mode. Reading settings include a larger type size and dark theme. This browser remembers the last page ID in each section.
+- Open **Study desk** to resume reading or find recent pages, drafts, bookmarks and diary entries. Pin frequently used topics in the sidebar. Press Ctrl+\ or Cmd+\ for focus mode.
 - Choose **New page** to write. Type `/` for blocks, select text to format it, or open **Source** for raw Markdown. Tag a concept with `[[Concept]]`. Use **Preview** to review the result and Ctrl+S or Cmd+S to save. Directory, Digest and Cheatsheets use an in-page editor with explicit saving. Notes saves automatically.
 - Use **Source** for syntax outside the rich editor's supported formats. Rich edits serialize the document through Tiptap and may normalize Markdown formatting.
 
@@ -26,9 +30,13 @@ The original Directory editor still saves a public lesson immediately. Use **Des
 
 Open **Notes** and type directly on the lined page. Your diary saves automatically after a short pause. Choose **New diary page** for another dated, numbered page. Drag a lemon, mint, rose or sky sticky from the toolbar onto the paper. Type or paste a reminder, choose a color, drag the tape to move it, or drag a corner to resize it. You can also focus the tape or a corner and use the arrow keys. Notes are private and appear separately from Digest.
 
+In **Notes**, drag an image by its surface to place it anywhere on the ruled paper. Drag a corner to resize it proportionally. Focus the image or a corner and use the arrow keys for 10-pixel steps, or hold Shift for single pixels. Escape cancels a drag. Use **Return image to text** to put it back into the writing flow. Older inline images stay inline until moved or resized. Wait for **Saved** before closing the tab.
+
+In the compact workspace sidebar the globe beside **Design docs** opens the public documentation in a new tab. Drag the right edge of the sidebar to change its width.
+
 Choose **Image** in the editor or paste an image into the rich text area. Add a description before inserting it. PNG, JPEG and WebP files up to 12 MB are compressed locally. Embedded images share the 200,000-character page limit with your text. For layout pages, drag an Image block into Template Studio. Only use a template default image if it can be shared with every page using that template.
 
-Wait for **Saved** in Notes or save other pages before refreshing or closing the browser. The app asks before discarding edits inside the workspace. It does not use a browser unload prompt.
+Wait for **Saved** in Notes or save other pages before refreshing or closing the browser. The designer requests a browser warning while changes are pending. If another tab has saved a newer revision, keep a copy of your text before reloading and merging your changes.
 
 ## Reusable page layouts
 
@@ -59,3 +67,18 @@ Run these commands from the repository root after installing frontend dependenci
 npm.cmd --prefix frontend run build
 npm.cmd --prefix frontend run test:e2e
 ```
+
+## Packaged release
+
+From the repository root, build the frontend before bundling it into Spring Boot.
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+.\backend\gradlew.bat -p backend test bootJar -PbundleFrontend
+java -jar .\backend\build\libs\axiom-atlas-0.1.0.jar --spring.profiles.active=prod
+```
+
+Supply `DATABASE_URL` (PostgreSQL JDBC URL), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ADMIN_USERNAME` and `ADMIN_PASSWORD` through the hosting environment before starting the JAR. Configure certificate verification for remote PostgreSQL connections. Back up the database before startup because Flyway applies pending migrations automatically.
+
+Serve port 8081 behind an HTTPS reverse proxy with sign-in rate limiting. The production session cookie requires HTTPS. The JAR serves the UI and API together, including direct visits to the admin routes. Vite is only used during development. Check [the handoff](HANDOFF.md) for local verification results and outstanding release work.
