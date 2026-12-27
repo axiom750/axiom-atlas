@@ -17,8 +17,12 @@ import { Markdown, Blocks, Code } from './Reading'
 import { Modal } from './components/ui'
 import './docs.css'
 
-const topicUrl = (name: string) => '/?topic=' + encodeURIComponent(name)
-const entryUrl = (id: string) => '/?entry=' + encodeURIComponent(id)
+function routes(home: string) {
+  return {
+    topicUrl: (name: string) => home + '?topic=' + encodeURIComponent(name),
+    entryUrl: (id: string) => home + '?entry=' + encodeURIComponent(id),
+  }
+}
 function Lesson({ row }: { row: Row }) {
   const [entry, set] = useState<Entry>()
   const [error, fail] = useState('')
@@ -57,7 +61,20 @@ function Lesson({ row }: { row: Row }) {
     </div>
   )
 }
-function Finder({ rows, initial, close }: { rows: Row[]; initial: string; close: () => void }) {
+function Finder({
+  rows,
+  initial,
+  close,
+  home,
+  go,
+}: {
+  rows: Row[]
+  initial: string
+  close: () => void
+  home: string
+  go: (href: string) => void
+}) {
+  const { topicUrl, entryUrl } = routes(home)
   const [q, set] = useState(initial)
   const [results, show] = useState(rows)
   const [error, fail] = useState(false)
@@ -105,7 +122,7 @@ function Finder({ rows, initial, close }: { rows: Row[]; initial: string; close:
               <Command.Item
                 key={t.name}
                 value={'topic:' + t.name}
-                onSelect={() => location.assign(topicUrl(t.name))}
+                onSelect={() => go(topicUrl(t.name))}
               >
                 <t.icon />
                 {t.name}
@@ -115,11 +132,7 @@ function Finder({ rows, initial, close }: { rows: Row[]; initial: string; close:
             <p>Search failed. Please retry.</p>
           ) : (
             results.map((r) => (
-              <Command.Item
-                key={r.id}
-                value={'guide:' + r.id}
-                onSelect={() => location.assign(entryUrl(r.id))}
-              >
+              <Command.Item key={r.id} value={'guide:' + r.id} onSelect={() => go(entryUrl(r.id))}>
                 <BookOpen />
                 {r.title} <small>{r.topic}</small>
               </Command.Item>
@@ -134,7 +147,15 @@ export default function Docs({
   draft,
   children,
   titleField,
-}: { draft?: Entry; children?: React.ReactNode; titleField?: React.ReactNode } = {}) {
+  designer,
+}: {
+  designer?: { home: string; go: (href: string) => void }
+  draft?: Entry
+  children?: React.ReactNode
+  titleField?: React.ReactNode
+} = {}) {
+  const home = designer?.home || '/'
+  const { topicUrl, entryUrl } = routes(home)
   const params = new URLSearchParams(location.search)
   const [feed, set] = useState<Row[]>([])
   const rows = draft ? [draft, ...feed.filter((r) => r.id !== draft.id)] : feed
@@ -199,10 +220,29 @@ export default function Docs({
     document.title = (lesson?.title || topic?.name || 'Documentation') + ' · AxiomAtlas'
   }, [lesson, topic])
   return (
-    <div className="docs">
+    <div
+      className="docs"
+      onClick={(e) => {
+        if (
+          !designer ||
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey ||
+          e.altKey
+        )
+          return
+        const link = (e.target as Element).closest('a')
+        const href = link?.getAttribute('href')
+        if (!link || !href || !(href === home || href.startsWith(home + '?'))) return
+        e.preventDefault()
+        if (!link.hasAttribute('aria-current')) designer.go(href)
+      }}
+    >
       <div className="doc-top">
         <div className="doc-wrap">
-          <a href="/">
+          <a href={home}>
             <Icon name="stacks" />
             AxiomAtlas <span>Docs</span>
           </a>
@@ -262,13 +302,13 @@ export default function Docs({
       ) : !topic ? (
         <div className="doc-wrap doc-home">
           <h2>{status || 'Page unavailable'}</h2>
-          <a href="/">Browse all topics</a>
+          <a href={home}>Browse all topics</a>
         </div>
       ) : (
         <div className={'doc-wrap doc-view ' + (focus ? 'doc-focus' : '')}>
           {!focus && (
             <aside aria-label="Topics">
-              <a href="/">All topics</a>
+              <a href={home}>All topics</a>
               {topics.map((t) => (
                 <a
                   key={t.name}
@@ -283,7 +323,7 @@ export default function Docs({
           )}
           <article>
             <div className="crumb">
-              <a href="/">Documentation</a>
+              <a href={home}>Documentation</a>
               <ChevronRight />
               <a href={topicUrl(topic.name)}>{topic.name}</a>
               <button aria-label="Toggle focus mode" onClick={() => expand(!focus)}>
@@ -297,17 +337,19 @@ export default function Docs({
               {titleField || lesson?.title || topic.name}
             </h1>
             <div className="doc-tabs">
-              {['Overview', 'Guides', ...(examples || topic.sample ? ['Examples'] : [])].map(
-                (label) => (
-                  <a
-                    key={label}
-                    aria-current={(lesson ? 'Guides' : tab) === label ? 'page' : undefined}
-                    href={topicUrl(topic.name) + '&tab=' + label}
-                  >
-                    {label}
-                  </a>
-                ),
-              )}
+              {[
+                'Overview',
+                'Guides',
+                ...(designer || examples || topic.sample ? ['Examples'] : []),
+              ].map((label) => (
+                <a
+                  key={label}
+                  aria-current={(lesson ? 'Guides' : tab) === label ? 'page' : undefined}
+                  href={topicUrl(topic.name) + '&tab=' + label}
+                >
+                  {label}
+                </a>
+              ))}
             </div>
             {status ? (
               <p>{status}</p>
@@ -364,7 +406,19 @@ export default function Docs({
           </article>
         </div>
       )}
-      {search !== null && <Finder initial={search} rows={rows} close={() => find(null)} />}
+      {search !== null && (
+        <Finder
+          home={home}
+          go={(href) => {
+            find(null)
+            if (designer) designer.go(href)
+            else location.assign(href)
+          }}
+          initial={search}
+          rows={rows}
+          close={() => find(null)}
+        />
+      )}
     </div>
   )
 }

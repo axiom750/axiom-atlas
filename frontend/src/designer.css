@@ -309,31 +309,62 @@
   overscroll-behavior: contain;
 }
 .dock-control {
-  flex-direction: column;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  flex: none;
   justify-content: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 580;
-  padding: 9px 10px;
-  border-radius: 15px;
+  align-self: stretch;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 14px;
+  color: var(--muted);
+  background: var(--side);
+}
+.dock-control:hover,
+.dock-control:focus-visible,
+.dock-control:active {
+  color: var(--green);
   background: var(--soft);
 }
+.dock-control:active {
+  cursor: grabbing;
+}
 .dock-control span {
-  color: var(--green);
-  font-size: 23px;
+  font-size: 25px;
 }
-.dock-menu {
-  z-index: 100;
+.designer:is([data-dock='Left'], [data-dock='Right']) .dock-control span {
+  transform: rotate(90deg);
 }
-.dock-menu [role='menuitem'] {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 145px;
+.dock-target {
+  position: fixed;
+  z-index: 55;
+  pointer-events: none;
+  border-radius: 12px;
+  background: var(--green);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--green) 15%, transparent);
 }
-.dock-menu [role='menuitem'] span:last-child:not(:first-child) {
-  margin-left: auto;
-  color: var(--green);
+.dock-target:is([data-edge='Left'], [data-edge='Right']) {
+  width: 6px;
+  top: calc(var(--bar-height, 64px) + 16px);
+  bottom: 16px;
+}
+.dock-target:is([data-edge='Top'], [data-edge='Bottom']) {
+  height: 6px;
+  left: 16px;
+  right: 16px;
+}
+.dock-target[data-edge='Left'] {
+  left: 7px;
+}
+.dock-target[data-edge='Right'] {
+  right: 7px;
+}
+.dock-target[data-edge='Top'] {
+  top: calc(var(--bar-height, 64px) + 6px);
+}
+.dock-target[data-edge='Bottom'] {
+  bottom: 7px;
 }
 .designer[data-dock='Top'] .insert-dock {
   top: calc(var(--bar-height, 64px) + 9px);
@@ -412,4 +443,44 @@
     gap: 12px;
     font-size: 12px;
   }
+}
+
+.part-source {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.part-source:active {
+  cursor: grabbing;
+}
+.part-drag {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+}
+.part-ghost {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: white;
+  background: #076c56;
+  padding: 9px 14px;
+  box-shadow: 0 5px 20px #102d3138;
+}
+.part-target {
+  position: absolute;
+  border-radius: 6px;
+  background: var(--green);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 12%, transparent);
+}
+.part-target.side {
+  border: 2px dashed var(--green);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--green) 15%, transparent);
 }

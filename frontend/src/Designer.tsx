@@ -1,8 +1,8 @@
-import { DropdownMenu } from 'radix-ui'
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, type Entry, type Row, type Values, readBlocks } from './api'
-import { placements, placementFor, pageTags, topics } from './topics'
+import { key, placements, placementFor, pageTags, topics } from './topics'
 import { Canvas, designOf, Icon, type Part, type Design, webLink } from './Canvas'
 import { PicturePicker } from './Images'
 import { StickyPad, Stickies } from './Diary'
@@ -13,29 +13,245 @@ import './designer.css'
 
 const edges = ['Left', 'Right', 'Top', 'Bottom']
 const dockKey = 'atlas-doc-toolbar'
-function ToolbarPosition({ edge, move }: { edge: string; move: (value: string) => void }) {
+function nearestEdge(x: number, y: number) {
+  const distances = [x, window.innerWidth - x, y, window.innerHeight - y]
+  return edges[distances.indexOf(Math.min(...distances))]
+}
+
+function Toolbar({
+  edge,
+  move,
+  children,
+}: {
+  edge: string
+  move: (value: string) => void
+  children: React.ReactNode
+}) {
+  const start = useRef<{ id: number; x: number; y: number } | null>(null)
+  const [drag, setDrag] = useState<{ dx: number; dy: number; target: string } | null>(null)
+  function cancel() {
+    start.current = null
+    setDrag(null)
+  }
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button className="dock-control" title="Toolbar position" aria-label="Toolbar position">
-          <Icon name="dashboard_customize" />
-          Position
+    <>
+      {drag && <div aria-hidden="true" className="dock-target" data-edge={drag.target} />}
+      <div
+        className="insert-dock"
+        role="group"
+        aria-label="Page tools"
+        style={drag ? { translate: drag.dx + 'px ' + drag.dy + 'px', zIndex: 60 } : undefined}
+      >
+        <button
+          className="dock-control"
+          title="Drag to an edge or use arrow keys"
+          aria-label="Move toolbar"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return
+            e.currentTarget.focus({ preventScroll: true })
+            e.currentTarget.setPointerCapture(e.pointerId)
+            start.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          }}
+          onPointerMove={(e) => {
+            const origin = start.current
+            if (!origin || origin.id !== e.pointerId) return
+            const dx = e.clientX - origin.x,
+              dy = e.clientY - origin.y
+            if (!drag && Math.hypot(dx, dy) < 5) return
+            setDrag({ dx, dy, target: nearestEdge(e.clientX, e.clientY) })
+          }}
+          onPointerUp={(e) => {
+            const origin = start.current
+            if (!origin || origin.id !== e.pointerId) return
+            if (drag || Math.hypot(e.clientX - origin.x, e.clientY - origin.y) >= 5)
+              move(nearestEdge(e.clientX, e.clientY))
+            cancel()
+          }}
+          onPointerCancel={cancel}
+          onLostPointerCapture={cancel}
+          onKeyDown={(e) => {
+            const directions: Record<string, string> = {
+              ArrowUp: 'Top',
+              ArrowDown: 'Bottom',
+              ArrowLeft: 'Left',
+              ArrowRight: 'Right',
+            }
+            if (e.key === 'Escape') {
+              cancel()
+              return
+            }
+            if (directions[e.key]) {
+              e.preventDefault()
+              cancel()
+              move(directions[e.key])
+            }
+          }}
+        >
+          <Icon name="drag_indicator" />
         </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="popover dock-menu" sideOffset={10} collisionPadding={10}>
-          {edges.map((option) => (
-            <DropdownMenu.Item key={option} onSelect={() => move(option)}>
-              <Icon name={['west', 'east', 'north', 'south'][edges.indexOf(option)]} />
-              {option}
-              {option === edge && <Icon name="check" />}
-            </DropdownMenu.Item>
-          ))}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+        <span className="sr-only" aria-live="polite">
+          Toolbar docked {edge.toLowerCase()}. Use arrow keys to move.
+        </span>
+        {children}
+      </div>
+    </>
   )
 }
+type DropPoint = { index: number; pair?: number; hint: string; style: React.CSSProperties }
+function dropPoint(sheet: HTMLElement | null, x: number, y: number): DropPoint | undefined {
+  if (!sheet || document.elementFromPoint(x, y)?.closest('.insert-dock,.design-bar')) return
+  const area = sheet.getBoundingClientRect()
+  if (x < area.left || x > area.right || y < area.top - 12 || y > area.bottom) return
+  const cells = Array.from(sheet.querySelectorAll(':scope > .doc-canvas > .doc-part'), (el) =>
+    el.getBoundingClientRect(),
+  )
+  for (let i = 0; i < cells.length; i++) {
+    const box = cells[i]
+    const paired = cells[i + 1]?.top === box.top
+    const last = paired ? i + 1 : i
+    if (y <= box.bottom + 10 || last === cells.length - 1) {
+      const side =
+        x < area.left + area.width * 0.22
+          ? 'left'
+          : x > area.right - area.width * 0.22
+            ? 'right'
+            : null
+      const inset = Math.min(box.height * 0.25, 50)
+      if (
+        !paired &&
+        window.innerWidth > 680 &&
+        y > box.top + inset &&
+        y < box.bottom - inset &&
+        (side || x > box.right)
+      ) {
+        const left = side === 'left'
+        return {
+          index: left ? i : i + 1,
+          pair: i,
+          hint: left ? 'Place left' : 'Place right',
+          style: {
+            top: box.top,
+            left: area.left + (left ? 0 : area.width / 2 + 10),
+            width: area.width / 2 - 10,
+            height: box.height,
+          },
+        }
+      }
+      const before = y < box.top + box.height / 2
+      return {
+        index: before ? i : last + 1,
+        hint: before ? 'Insert above' : 'Insert below',
+        style: {
+          top: (before ? box.top - 6 : box.bottom + 6) - 2,
+          left: area.left,
+          width: area.width,
+          height: 4,
+        },
+      }
+    }
+    i = last
+  }
+}
+
+function ToolButton({
+  label,
+  icon,
+  paper,
+  place,
+}: {
+  label: string
+  icon: string
+  paper: React.RefObject<HTMLDivElement | null>
+  place: (target?: DropPoint) => void
+}) {
+  const origin = useRef<{ id: number; x: number; y: number } | null>(null)
+  const dragged = useRef(false)
+  const [pointer, track] = useState<{ x: number; y: number; target?: DropPoint } | null>(null)
+  function stop() {
+    origin.current = null
+    track(null)
+  }
+  useEffect(() => {
+    if (!pointer) return
+    const { x, y } = pointer
+    const speed = y < 96 ? -14 : y > innerHeight - 72 ? 14 : 0
+    if (!speed) return
+    const timer = window.setInterval(() => {
+      const previous = window.scrollY
+      window.scrollBy(0, speed)
+      if (previous !== window.scrollY) track({ x, y, target: dropPoint(paper.current, x, y) })
+    }, 24)
+    return () => window.clearInterval(timer)
+  }, [pointer?.x, pointer?.y, paper])
+  return (
+    <>
+      <button
+        type="button"
+        title={'Add ' + label}
+        className="part-source"
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !e.isPrimary) return
+          dragged.current = false
+          origin.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          e.currentTarget.focus({ preventScroll: true })
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const first = origin.current
+          if (first?.id !== e.pointerId) return
+          const x = e.clientX,
+            y = e.clientY
+          if (!dragged.current && Math.hypot(x - first.x, y - first.y) < 6) return
+          dragged.current = true
+          track({ x, y, target: dropPoint(paper.current, x, y) })
+        }}
+        onPointerUp={(e) => {
+          if (origin.current?.id !== e.pointerId) return
+          const target = dragged.current && dropPoint(paper.current, e.clientX, e.clientY)
+          stop()
+          if (target) place(target)
+        }}
+        onPointerCancel={stop}
+        onLostPointerCapture={stop}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            dragged.current = true
+            stop()
+          }
+        }}
+        onClick={(e) => {
+          if (!dragged.current || e.detail === 0) place()
+        }}
+      >
+        <Icon name={icon} />
+        {label}
+      </button>
+      {pointer &&
+        createPortal(
+          <div aria-hidden="true" className="part-drag">
+            {pointer.target && (
+              <div
+                className={'part-target ' + (pointer.target.pair === undefined ? 'line' : 'side')}
+                style={pointer.target.style}
+              />
+            )}
+            <div
+              className="part-ghost"
+              style={{
+                left: Math.max(6, Math.min(innerWidth - 184, pointer.x + 12)),
+                top: pointer.y < 56 ? pointer.y + 16 : pointer.y - 48,
+              }}
+            >
+              <Icon name={icon} />
+              {pointer.target?.hint || label}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
 const tools: [Part['kind'], string, string][] = [
   ['text', 'notes', 'Text'],
   ['heading', 'title', 'Heading'],
@@ -57,7 +273,9 @@ const blank: Entry = {
 }
 const url = '/admin/design'
 export default function Designer() {
-  const id = new URLSearchParams(location.search).get('entry')
+  const params = new URLSearchParams(location.search)
+  const id = params.get('entry')
+  const topic = params.get('topic')?.trim()
   const [entry, set] = useState<Entry>()
   const [rows, show] = useState<Row[]>()
   const [error, fail] = useState('')
@@ -70,29 +288,49 @@ export default function Designer() {
         location.replace('/admin')
         return
       }
-      if (!id) {
-        show((await api<Row[]>('/library')).filter((r) => r.section === 'directory'))
-        return
-      }
-      const params = new URLSearchParams(location.search)
-      const seed = topics.find((t) => t.name === params.get('topic'))
-      const example = params.get('placement') === 'atlas:examples'
-      const initial = seed
+      const directory = (await api<Row[]>('/library')).filter((r) => r.section === 'directory')
+      show(directory)
+      if (!id && !topic) return
+      const seed = topics.find((t) => key(t.name) === key(topic || ''))
+      const tab = params.get('tab')
+      const role =
+        params.get('placement') ||
+        (tab === 'Examples' ? 'atlas:examples' : tab === 'Guides' ? 'guide' : 'atlas:overview')
+      const name = seed?.name || topic
+      const candidates = directory.filter(
+        (r) => key(r.topic) === key(name || '') && placementFor(r.tags) === role,
+      )
+      const remembered =
+        role === 'guide' && name ? sessionStorage.getItem('atlas-guide:' + key(name)) : null
+      const existing =
+        candidates.find((r) => r.id === remembered) ||
+        candidates.find((r) => r.published) ||
+        candidates[0]
+      const target = id || existing?.id || 'new'
+      const example = role === 'atlas:examples'
+      const initial = name
         ? {
             ...blank,
-            title: seed.name + (example ? ' examples' : ' overview'),
-            topic: seed.name,
-            tags: example ? 'atlas:examples' : 'atlas:overview',
-            body: example ? seed.task + '\n\n```\n' + seed.sample + '\n```' : seed.intro,
+            topic: name,
+            title: role === 'guide' ? '' : name + (example ? ' examples' : ' overview'),
+            tags: role === 'guide' ? '' : role,
+            body:
+              role === 'guide' || !seed
+                ? ''
+                : example
+                  ? seed.task + '\n\n' + '```' + '\n' + seed.sample + '\n' + '```'
+                  : seed.intro,
           }
         : blank
-      const item = id === 'new' ? initial : await api<Entry>('/library/' + encodeURIComponent(id))
+      const item =
+        target === 'new' ? initial : await api<Entry>('/library/' + encodeURIComponent(target))
       if (item.section !== 'directory') throw Error('Choose a Directory page.')
       set(item)
     }
     load().catch((e) => fail(e.message))
-  }, [id])
-  if (entry) return <Editor original={entry} />
+  }, [id, topic])
+  if (entry) return <Editor original={entry} directory={rows || []} />
+  if ((id || topic) && !error) return <p className="design-index">Opening document…</p>
   return (
     <div className="design-index">
       <a href="/admin">
@@ -179,7 +417,7 @@ function restore(item: Entry) {
     content_json: JSON.stringify(d.content || {}),
   } as Entry
 }
-function Editor({ original }: { original: Entry }) {
+function Editor({ original, directory }: { original: Entry; directory: Row[] }) {
   const [entry, set] = useState(() => {
     const item = restore(original)
     return item.body === '<!--atlas-empty-->' ? { ...item, body: '' } : item
@@ -201,6 +439,10 @@ function Editor({ original }: { original: Entry }) {
     return () => observer.disconnect()
   }, [])
   const [busy, wait] = useState(false)
+  const [destination, navigate] = useState('')
+  useEffect(() => {
+    if (destination) location.assign(destination)
+  }, [destination])
   const [dirty, mark] = useState(false)
   const [staged, stage] = useState(!!original.design_draft)
   const [removed, undo] = useState<{ part: Part; i: number }>()
@@ -218,11 +460,18 @@ function Editor({ original }: { original: Entry }) {
     mark(true)
     draw((d) => ({ ...d, ...patch }))
   }
-  function insert(kind: Part['kind']) {
-    const part: Part = { id: crypto.randomUUID(), kind, value: '', color: 'lemon' }
+  function insert(kind: Part['kind'] | 'restore', target?: DropPoint) {
+    const part: Part | undefined =
+      kind === 'restore'
+        ? removed?.part
+        : { id: crypto.randomUUID(), kind, value: '', color: 'lemon' }
+    if (!part) return
     const next = [...parts]
     const at = parts.findIndex((p) => p.id === active)
-    next.splice(at < 0 ? next.length : at + 1, 0, part)
+    const index = target?.index ?? (kind === 'restore' ? removed!.i : at < 0 ? next.length : at + 1)
+    if (target?.pair !== undefined) next[target.pair] = { ...next[target.pair], half: true }
+    next.splice(index, 0, target ? { ...part, half: target.pair !== undefined } : part)
+    if (kind === 'restore') undo(undefined)
     change({ parts: next })
     select(part.id)
     requestAnimationFrame(() =>
@@ -245,12 +494,27 @@ function Editor({ original }: { original: Entry }) {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
-  async function save(publish: boolean) {
+  const guides = directory.filter(
+    (r) => key(r.topic) === key(entry.topic) && placementFor(r.tags) === 'guide',
+  )
+  async function go(href: string) {
+    if (busy || destination) return
+    const saved = dirty ? await save(false, true) : entry.id
+    if (!saved) return
+    if (role === 'guide' && saved !== 'new')
+      sessionStorage.setItem('atlas-guide:' + key(entry.topic), saved)
+    navigate(href)
+  }
+  async function save(publish: boolean, switching = false): Promise<string | undefined> {
     if (busy) return
-    if (!entry.title.trim() || !entry.topic.trim()) return toast.error('Add a title and topic.')
+    const title = entry.title.trim() || (switching ? 'Untitled guide' : '')
+    if (!title || !entry.topic.trim()) {
+      toast.error('Add a title and topic.')
+      return
+    }
     const designJson = JSON.stringify(design)
     if (designJson.length > 2000000 || entry.body.length > 200000 || entry.tags.length > 300)
-      return toast.error('Page is too large. Reduce image sizes, text or tags.')
+      return void toast.error('Page is too large. Reduce image sizes, text or tags.')
     if (publish) {
       const invalid = parts.find((p) =>
         p.kind === 'body'
@@ -262,7 +526,7 @@ function Editor({ original }: { original: Entry }) {
       if (invalid) {
         view(false)
         select(invalid.id)
-        return toast.error('Complete the selected section before publishing.')
+        return void toast.error('Complete the selected section before publishing.')
       }
     }
     const fresh = entry.id === 'new'
@@ -273,7 +537,7 @@ function Editor({ original }: { original: Entry }) {
         fresh ? 'POST' : 'PUT',
         {
           section: 'directory',
-          title: entry.title.trim(),
+          title,
           topic: entry.topic.trim(),
           tags: entry.tags,
           body: entry.layout_id ? '' : entry.body || '<!--atlas-empty-->',
@@ -290,7 +554,7 @@ function Editor({ original }: { original: Entry }) {
         ...entry,
         id: result.id,
         published: result.published,
-        title: entry.title.trim(),
+        title,
         topic: entry.topic.trim(),
       })
       mark(false)
@@ -299,7 +563,8 @@ function Editor({ original }: { original: Entry }) {
         view(true)
         select('')
       }
-      toast.success(publish ? 'Published to documentation' : 'Private draft saved')
+      if (!switching) toast.success(publish ? 'Published to documentation' : 'Private draft saved')
+      return result.id
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -384,9 +649,30 @@ function Editor({ original }: { original: Entry }) {
                 })
               }
             />
+            {role === 'guide' && guides.length > 0 && (
+              <Choice
+                label="Switch guide"
+                value={entry.id}
+                options={[
+                  ...guides.map((r) => [r.id, r.title] as [string, string]),
+                  ['new', 'New guide'],
+                ]}
+                onChange={(v) =>
+                  go(
+                    url +
+                      '?entry=' +
+                      encodeURIComponent(v) +
+                      (v === 'new'
+                        ? '&topic=' + encodeURIComponent(entry.topic) + '&tab=Guides'
+                        : ''),
+                  )
+                }
+              />
+            )}
           </div>
         )}
         <Docs
+          designer={{ home: url, go }}
           draft={draft}
           titleField={
             !preview && role === 'guide' ? (
@@ -586,39 +872,36 @@ function Editor({ original }: { original: Entry }) {
           </div>
         </Docs>
         {!preview && (
-          <div className="insert-dock" role="group" aria-label="Page tools">
-            <ToolbarPosition
-              edge={edge}
-              move={(value) => {
-                dock(value)
-                localStorage.setItem(dockKey, value)
-              }}
-            />
+          <Toolbar
+            edge={edge}
+            move={(value) => {
+              dock(value)
+              localStorage.setItem(dockKey, value)
+            }}
+          >
             <div className="insert-tools">
               {tools.map(([kind, icon, label]) => (
-                <button key={kind} title={'Add ' + label} onClick={() => insert(kind)}>
-                  <Icon name={icon} />
-                  {label}
-                </button>
+                <ToolButton
+                  key={kind}
+                  paper={paper}
+                  label={label}
+                  icon={icon}
+                  place={(target) => insert(kind, target)}
+                />
               ))}
               {removed && (
-                <button
-                  onClick={() => {
-                    const next = [...parts]
-                    next.splice(removed.i, 0, removed.part)
-                    change({ parts: next })
-                    undo(undefined)
-                  }}
-                >
-                  <Icon name="undo" />
-                  Restore
-                </button>
+                <ToolButton
+                  label="Restore"
+                  icon="undo"
+                  paper={paper}
+                  place={(target) => insert('restore', target)}
+                />
               )}
               <div className="note-tools">
                 <StickyPad paper={paper} add={(n) => change({ notes: [...design.notes, n] })} />
               </div>
             </div>
-          </div>
+          </Toolbar>
         )}
       </div>
     </div>

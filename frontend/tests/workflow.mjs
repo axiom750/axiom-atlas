@@ -145,18 +145,66 @@ try {
   await p.getByLabel('Document title').fill('A visual guide')
   await p.locator('.part-form .tiptap').fill('Read this first')
   await expect(p.getByTitle('Add Sticky', { exact: true })).toHaveCount(0)
-  for (const edge of ['Left', 'Top', 'Bottom', 'Right']) {
-    await click('Toolbar position')
-    await p.getByRole('menuitem', { name: edge, exact: true }).click()
+  const gripTool = btn('Move toolbar')
+  const viewport = p.viewportSize()
+  const mx = viewport.width / 2,
+    my = viewport.height / 2
+  async function dragToolbar(x, y) {
+    const rect = await gripTool.boundingBox()
+    await p.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(x, y, { steps: 9 })
+  }
+  await gripTool.press('ArrowUp')
+  await expect(p.locator('.designer')).toHaveAttribute('data-dock', 'Top')
+  await dragToolbar(18, my)
+  await p.keyboard.press('Escape')
+  await p.mouse.up()
+  await expect(p.locator('.designer')).toHaveAttribute('data-dock', 'Top')
+  for (const [edge, x, y] of [
+    ['Left', 15, my],
+    ['Top', mx, 20],
+    ['Bottom', mx, viewport.height - 12],
+    ['Right', viewport.width - 20, my],
+  ]) {
+    await dragToolbar(x, y)
+    await expect(p.locator('.dock-target')).toHaveAttribute('data-edge', edge)
+    await p.mouse.up()
+    await expect(p.locator('.dock-target')).toHaveCount(0)
     await expect(p.locator('.designer')).toHaveAttribute('data-dock', edge)
     const box = await p.locator('.insert-dock').boundingBox()
     expect(
       edge === 'Left' || edge === 'Right' ? box.height > box.width : box.width > box.height,
     ).toBe(true)
   }
+  async function dragSection(label, x, y, target, cancel = false) {
+    const tool = await p.getByTitle('Add ' + label, { exact: true }).boundingBox()
+    const cell = p.locator('.design-part').first()
+    await cell.scrollIntoViewIfNeeded()
+    const box = await cell.boundingBox()
+    await p.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2)
+    await p.mouse.down()
+    await p.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 12 })
+    await expect(p.locator('.part-ghost')).toHaveText(new RegExp(target))
+    if (cancel) await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await expect(p.locator('.part-ghost')).toHaveCount(0)
+  }
+  await dragSection('Heading', 0.5, 0.05, 'Insert above', true)
+  await expect(p.locator('.design-part')).toHaveCount(1)
+  await dragSection('Divider', 0.5, 0.05, 'Insert above')
+  await expect(p.locator('.design-part')).toHaveCount(2)
+  await expect(p.locator('.design-part').first().locator('hr')).toHaveCount(1)
+  await p.getByTitle('Remove section').click()
+  await dragSection('Restore', 0.91, 0.5, 'Place right')
+  await expect(p.locator('.doc-part.pair')).toHaveCount(2)
+  await expect(p.locator('.design-part').last().locator('hr')).toHaveCount(1)
+  await p.getByTitle('Remove section').click()
+  await p.getByTitle('Full width', { exact: true }).click()
   await click('Drag sky sticky onto the page')
   await p.getByLabel('Sticky note', { exact: true }).fill('Remember this')
-  await p.getByTitle('Add Reference').click()
+  await dragSection('Reference', 0.5, 0.93, 'Insert below')
+  await expect(p.locator('.design-part')).toHaveCount(2)
   await p.getByLabel('Reference URL').fill('https://example.org/read')
   await p.getByPlaceholder('Display title').fill('Further reading')
   await p.getByTitle('Add Video').click()
@@ -196,6 +244,27 @@ try {
   await expect(p.locator('.design-bar small')).toHaveText('Published')
   await designGuest.reload()
   await expect(designGuest.locator('.doc-canvas')).toContainText('Unpublished revision')
+  async function designTab(name) {
+    const link = p.locator('.doc-tabs').getByRole('link', { name, exact: true })
+    await expect(link).toHaveAttribute('href', /^\/admin\/design\?/)
+    await link.click()
+    await expect(p.locator('.doc-tabs [aria-current=page]')).toHaveText(name)
+    await expect(p.getByLabel('Document topic')).toHaveValue('Java')
+    await expect(btn('Save draft')).toBeVisible()
+    expect(new URL(p.url()).pathname).toBe('/admin/design')
+  }
+  await designTab('Overview')
+  await p.locator('.part-form .tiptap').fill('Private Java overview')
+  await designTab('Examples')
+  await expect(p.getByLabel('Document title')).toHaveValue('Java examples')
+  await designTab('Guides')
+  await expect(p.getByLabel('Document title')).toHaveValue('A visual guide')
+  await designTab('Overview')
+  await expect(p.locator('.doc-canvas')).toContainText('Private Java overview')
+  await designGuest.goto(base + '/?topic=Java')
+  await expect(designGuest.locator('.doc-intro')).toBeVisible()
+  await expect(designGuest.locator('body')).not.toContainText('Private Java overview')
+  await expect(designGuest.locator('.doc-tabs a').last()).toHaveAttribute('href', /^\/\?topic=/)
   await designGuest.close()
   console.log('Design, preview, media, draft isolation and republish passed')
   await p.goto(base + '/admin?entry=doc-0')

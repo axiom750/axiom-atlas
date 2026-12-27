@@ -6,9 +6,10 @@ The home page shows public documentation for everyone, including signed-in reade
 
 Open **Design docs** in the workspace or go to [the designer](http://127.0.0.1:5173/admin/design). Choose a topic overview, examples, an existing Directory page or **New document**. The title, topic and placement determine where a document appears. Documents can be guides, topic overviews or examples. The most recently updated published overview and examples replace each topic's defaults. Earlier published entries remain accessible as guides.
 
-- Select a section to edit it in place. Insert text, headings, images, code, videos, links or dividers after the selected section. Drag sections by their handles or use the arrow controls. Two adjacent half-width sections share a row.
+- Switch between **Overview**, **Guides** and **Examples** inside the designer. Switching saves pending changes as a private draft. Untitled guides receive a temporary title. **Guides** reopens your last guide for that topic in the current session. Use **Switch guide** to choose another or start a new one.
+- Select a section to edit it in place. Drag a tool or Restore from the toolbar onto the page. Drop at the highlighted line to insert above or below, or along the left or right edge of a single section to place two sections side by side on desktop. Press Escape to cancel. Clicking a tool inserts it after the selected section. Drag sections by their handles or use the arrow controls. Two adjacent half-width sections share a row.
 - Drag any of the four colored pads onto the page. Drag the tape to move a sticky and its corners to resize it. On narrow screens, published stickies stack below the text for readability.
-- Choose **Position** on the toolbar to dock it on the left, right, top or bottom. This preference stays in the browser.
+- Drag the dotted toolbar grip toward any edge. Release to snap to the highlighted edge or press Escape to cancel. With the grip focused, use the arrow keys to dock directly. This preference stays in the browser.
 - **Save draft** keeps a revision private. **Visitor preview** uses the visitor layout with your unsaved changes. **Publish** replaces the live page. **View live** opens it in another tab. Save before navigating away.
 - The designer accepts PNG, JPEG and WebP uploads and compresses them for inline storage. Video sections support YouTube and Vimeo embeds, direct HTTPS MP4 and WebM URLs, and links to other hosts. Publishing an embed allows the reader's browser to contact its provider.
 
