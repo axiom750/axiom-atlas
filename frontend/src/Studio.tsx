@@ -1,4 +1,27 @@
-import { useEffect, useState } from 'react'
+import { PicturePicker, pictureMarkdown } from './Images'
+import { ImagePlus } from 'lucide-react'
+import { toast } from 'sonner'
+import { Choice, useDecision } from './components/ui'
+import {
+  LayoutTemplate,
+  Heading1,
+  ListTree,
+  Columns2,
+  Heading2,
+  Minus,
+  BookOpen,
+  Network,
+  Brain,
+  Code,
+  Terminal,
+  SquareTerminal,
+  Info,
+  TriangleAlert,
+  BadgeCheck,
+  ListChecks,
+  Pilcrow,
+} from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -12,18 +35,12 @@ import {
   closestCenter,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import {
-  SortableContext,
-  useSortable,
-  sortableKeyboardCoordinates,
-  arrayMove,
-} from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
+import { SortableContext, useSortable, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { GripVertical, Plus, Trash2 } from 'lucide-react'
 import { api, defaults, readBlocks, type Layout, type Section, type Block } from './api'
 import { Blocks } from './Reading'
-import { Button, Modal } from './components/ui'
-import { useGuard } from './Writer'
+import { Button } from './components/ui'
+import { useGuard, type LeaveRef } from './Writer'
 
 const palette: [string, string, string?, string?][] = [
   ['Lesson hero', 'heading', 'hero', 'Lesson title'],
@@ -47,6 +64,7 @@ const palette: [string, string, string?, string?][] = [
   ['Best practice', 'callout', 'practice'],
   ['Revision checklist', 'checklist', undefined, 'One task per line'],
   ['Paragraph', 'text'],
+  ['Image', 'text'],
 ]
 const starters = [
   { name: 'Study guide', items: [0, 5, 8, 7, 14] },
@@ -56,7 +74,7 @@ const starters = [
 function make(i: number): Block {
   const [label, type, variant, placeholder] = palette[i]
   return {
-    id: crypto.randomUUID(),
+    id: (label === 'Image' ? 'image-' : '') + crypto.randomUUID(),
     type,
     label,
     settings: {
@@ -67,39 +85,92 @@ function make(i: number): Block {
     },
   }
 }
+const icons = [
+  Heading1,
+  ListTree,
+  Columns2,
+  Heading2,
+  Minus,
+  BookOpen,
+  Network,
+  Brain,
+  Code,
+  Terminal,
+  SquareTerminal,
+  Info,
+  TriangleAlert,
+  BadgeCheck,
+  ListChecks,
+  Pilcrow,
+  ImagePlus,
+]
 function Tool({ index, add }: { index: number; add: () => void }) {
+  const Icon = icons[index]
   const d = useDraggable({ id: 'palette:' + index })
   return (
     <button ref={d.setNodeRef} {...d.attributes} {...d.listeners} onClick={add}>
-      <GripVertical />
+      <Icon className="badge-icon" />
       {palette[index][0]}
       <Plus />
     </button>
   )
 }
+type Edge = 'above' | 'below' | 'left' | 'right'
+
+function DropZone({ id, edge }: { id: string; edge: Edge }) {
+  const { setNodeRef, isOver } = useDroppable({ id: edge + ':' + id })
+  return (
+    <div
+      ref={setNodeRef}
+      aria-hidden="true"
+      className={'snap-zone snap-' + edge + (isOver ? ' targeted' : '')}
+    >
+      {(edge === 'left' || edge === 'right') && !isOver && <Plus className="snap-icon" />}
+      {isOver && (
+        <span>
+          {edge === 'above' || edge === 'below' ? 'Insert ' : 'Place '}
+          {edge}
+        </span>
+      )}
+    </div>
+  )
+}
+
 function Tile({
   b,
   select,
   active,
-  after,
+  split,
 }: {
   b: Block
   select: () => void
   active: boolean
-  after: boolean
+  split: boolean
 }) {
   const d = useSortable({ id: b.id })
   return (
     <div
       ref={d.setNodeRef}
-      style={{ transform: CSS.Translate.toString(d.transform), transition: d.transition }}
       className={
         'tile ' +
         b.settings?.span +
         (active ? ' chosen' : '') +
-        (d.isOver ? (after ? ' below' : ' above') : '')
+        (d.isDragging ? ' moving' : '') +
+        (split ? ' can-split' : '')
       }
     >
+      {!d.isDragging && (
+        <>
+          <DropZone id={b.id} edge="above" />
+          <DropZone id={b.id} edge="below" />
+          {split && (
+            <>
+              <DropZone id={b.id} edge="left" />
+              <DropZone id={b.id} edge="right" />
+            </>
+          )}
+        </>
+      )}
       <button title="Move block" {...d.attributes} {...d.listeners}>
         <GripVertical />
       </button>
@@ -111,11 +182,53 @@ function Tile({
           {b.label}
           {b.settings?.required ? ' *' : ''}
         </strong>
-        <span>{b.settings?.initial || b.settings?.placeholder}</span>
+        <span>
+          {b.id.startsWith('image-') ? 'Image' : b.settings?.initial || b.settings?.placeholder}
+        </span>
       </button>
     </div>
   )
 }
+// A full-width block ends the current row, even when its left cell is the only one used.
+function emptyCells(blocks: Block[]) {
+  const slots = new Set<string>()
+  let left: Block | undefined
+  for (const block of blocks) {
+    if (block.settings?.span === 'half') {
+      left = left ? undefined : block
+    } else {
+      if (left) slots.add(left.id)
+      left = undefined
+    }
+  }
+  if (left) slots.add(left.id)
+  return slots
+}
+
+function EmptyCell({
+  left,
+  selected,
+  move,
+}: {
+  left: Block
+  selected?: Block
+  move: (block: Block) => void
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'beside:' + left.id })
+  const canMove = selected && selected !== left && selected.type !== 'divider'
+  return (
+    <button
+      type="button"
+      ref={setNodeRef}
+      className={'half empty-cell' + (isOver ? ' over' : '')}
+      aria-disabled={!canMove}
+      onClick={() => canMove && move(selected)}
+    >
+      {canMove ? 'Place ' + selected.label + ' here' : 'Drag a block here to pair it'}
+    </button>
+  )
+}
+
 function Canvas({ children }: { children: React.ReactNode }) {
   const d = useDroppable({ id: 'end' })
   return (
@@ -125,7 +238,15 @@ function Canvas({ children }: { children: React.ReactNode }) {
     </div>
   )
 }
-export default function Studio({ section, close }: { section: Section; close: () => void }) {
+export default function Studio({
+  section,
+  close,
+  leave,
+}: {
+  leave: LeaveRef
+  section: Section
+  close: () => void
+}) {
   const [layouts, L] = useState<Layout[]>([]),
     [id, I] = useState(''),
     [name, N] = useState(''),
@@ -134,9 +255,7 @@ export default function Studio({ section, close }: { section: Section; close: ()
     [live, P] = useState(false),
     [dirty, D] = useState(false),
     [busy, A] = useState(false),
-    [msg, E] = useState(''),
-    [drag, G] = useState(''),
-    [after, F] = useState(false)
+    [drag, G] = useState('')
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -144,16 +263,16 @@ export default function Studio({ section, close }: { section: Section; close: ()
   useEffect(() => {
     api<Layout[]>('/layouts')
       .then(L)
-      .catch((e) => E(e.message))
+      .catch((e) => toast.error(e.message))
   }, [])
   const b = blocks.find((x) => x.id === selected)
+  const slots = emptyCells(blocks)
   function replace(list: Block[]) {
     B(list)
     D(true)
-    E('')
   }
   function add(i: number, at = blocks.length) {
-    if (blocks.length >= 30) return E('Up to 30 blocks per template.')
+    if (blocks.length >= 30) return toast.error('Up to 30 blocks per template.')
     const item = make(i)
     replace([...blocks.slice(0, at), item, ...blocks.slice(at)])
     S(item.id)
@@ -161,37 +280,94 @@ export default function Studio({ section, close }: { section: Section; close: ()
   function setting(p: Block['settings']) {
     replace(blocks.map((x) => (x === b ? { ...x, settings: { ...x.settings, ...p } } : x)))
   }
+  const draggedType = drag.startsWith('palette:')
+    ? palette[Number(drag.split(':')[1])][1]
+    : blocks.find((x) => x.id === drag)?.type
+  // Existing pairs stay together when another block is inserted above or below.
+  const mates = new Map<string, string>()
+  for (let i = 0; i < blocks.length - 1; i++) {
+    const first = blocks[i],
+      second = blocks[i + 1]
+    if (first.settings?.span === 'half' && second.settings?.span === 'half') {
+      mates.set(first.id, second.id)
+      mates.set(second.id, first.id)
+      i++
+    }
+  }
+  function place(target: string, item: Block, edge: Edge) {
+    if (item.id === target) return
+    const side = edge === 'left' || edge === 'right'
+    if (side && item.type === 'divider') return toast.error('Dividers span the full row.')
+    const resize = (block: Block, span: 'full' | 'half'): Block => ({
+      ...block,
+      settings: { ...block.settings, span },
+    })
+    const list = blocks
+      .filter((x) => x.id !== item.id)
+      .map((x) => (x.id === mates.get(item.id) ? resize(x, 'full') : x))
+    if (list.length >= 30) return toast.error('Up to 30 blocks per template.')
+    const index = list.findIndex((x) => x.id === target)
+    if (side) {
+      if (index < 0) return
+      list[index] = resize(list[index], 'half')
+      list.splice(index + Number(edge === 'right'), 0, resize(item, 'half'))
+    } else {
+      const mate = list.findIndex((x) => x.id === mates.get(target))
+      const other = mate < 0 ? index : mate
+      const pos =
+        index < 0
+          ? list.length
+          : edge === 'above'
+            ? Math.min(index, other)
+            : Math.max(index, other) + 1
+      list.splice(pos, 0, resize(item, 'full'))
+    }
+    replace(list)
+    S(item.id)
+  }
   function drop({ active, over }: DragEndEvent) {
     G('')
     if (!over || active.id === over.id) return
-    const index = blocks.findIndex((x) => x.id === over.id)
-    const pos = index < 0 ? blocks.length : index + Number(after)
-    if (String(active.id).startsWith('palette:')) add(Number(String(active.id).split(':')[1]), pos)
-    else {
-      const start = blocks.findIndex((x) => x.id === active.id)
-      replace(arrayMove(blocks, start, index < 0 ? blocks.length - 1 : index))
-    }
+    const item = String(active.id).startsWith('palette:')
+      ? make(Number(String(active.id).split(':')[1]))
+      : blocks.find((x) => x.id === active.id)
+    if (!item) return
+    const [zone, target] = String(over.id).split(':')
+    if (target) place(target, item, zone === 'beside' ? 'right' : (zone as Edge))
+    else
+      place(
+        zone,
+        item,
+        blocks.indexOf(item) > blocks.findIndex((x) => x.id === zone) ? 'above' : 'below',
+      )
   }
-  function discard() {
-    return !dirty || confirm('Discard unsaved layout changes?')
+  const { ask, dialog } = useDecision()
+  function discard(run: () => void) {
+    if (busy) return
+    if (!dirty) return run()
+    ask({
+      title: 'Discard layout changes?',
+      detail: 'Your last saved draft will stay intact. Unsaved edits will be lost.',
+      action: 'Discard changes',
+      run,
+    })
   }
   function load(key: string) {
-    if (!discard()) return
     const l = layouts.find((x) => x.id === key)
     I(key)
     N(l?.name || '')
     B(readBlocks(l?.draft_json))
     S('')
     D(false)
-    E('')
+
     P(false)
   }
   async function save(publish = false) {
     if (busy) return
     if (!name.trim() || !blocks.length || blocks.some((x) => !x.label.trim()))
-      return E('Name your template and add labelled blocks.')
+      return void toast.error('Name your template and add labelled blocks.')
     A(true)
-    E('')
+
     try {
       let saved = await api<Layout>('/layouts' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', {
         name,
@@ -205,34 +381,43 @@ export default function Studio({ section, close }: { section: Section; close: ()
         L((old) => [result, ...old.filter((x) => x.id !== result.id)])
       }
       D(false)
-      E(publish ? 'Layout published' : 'Draft saved')
+      toast.success(publish ? 'Layout published' : 'Draft saved')
     } catch (e) {
-      E((e as Error).message)
+      toast.error((e as Error).message)
     } finally {
       A(false)
     }
   }
-  useGuard(dirty, () => save())
+  useGuard(() => {
+    if (!dialog) void save()
+  })
+  useEffect(() => {
+    leave.current = discard
+    return () => {
+      leave.current = null
+    }
+  })
   return (
-    <Modal
-      kind="studio"
-      title="Template Studio"
-      close={() => {
-        if (!busy && discard()) close()
-      }}
-    >
+    <section className="studio inline-studio">
+      <div className="editor-bar">
+        <strong>Template Studio</strong>
+        <Button variant="ghost" onClick={() => discard(close)}>
+          Close
+        </Button>
+      </div>
       <div className="studio-bar">
-        <select aria-label="Layout" value={id} onChange={(e) => load(e.target.value)}>
-          <option value="">New layout</option>
-          {layouts
-            .filter((l) => l.section === section)
-            .map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-                {l.published_json ? ' · Live' : ''}
-              </option>
-            ))}
-        </select>
+        <LayoutTemplate className="badge-icon" />
+        <Choice
+          label="Layout"
+          value={id}
+          onChange={(key) => discard(() => load(key))}
+          options={[
+            ['', 'New layout'],
+            ...layouts
+              .filter((l) => l.section === section)
+              .map((l) => [l.id, l.name + (l.published_json ? ' (Live)' : '')] as [string, string]),
+          ]}
+        />
         <input
           placeholder="Template name"
           maxLength={120}
@@ -248,11 +433,23 @@ export default function Studio({ section, close }: { section: Section; close: ()
         <Button variant="outline" disabled={busy} onClick={() => save()}>
           Save draft
         </Button>
-        <Button disabled={busy} onClick={() => save(true)}>
+        <Button
+          disabled={busy}
+          onClick={() =>
+            ask({
+              title: 'Publish layout?',
+              detail:
+                'Save these changes and make this version available for new pages. Existing pages keep their layouts.',
+              action: 'Publish',
+              publish: true,
+              run: () => save(true),
+            })
+          }
+        >
           Publish layout
         </Button>
       </div>
-      {msg && <p role="status">{msg}</p>}
+      {dialog}
       {live ? (
         <div className="prose studio-preview">
           <Blocks blocks={blocks} values={defaults(blocks)} />
@@ -263,18 +460,23 @@ export default function Studio({ section, close }: { section: Section; close: ()
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={(args) =>
-            args.pointerCoordinates
-              ? pointerWithin(args).sort((a, b) => Number(a.id === 'end') - Number(b.id === 'end'))
-              : closestCenter(args)
-          }
+          collisionDetection={(args) => {
+            if (!args.pointerCoordinates)
+              return closestCenter({
+                ...args,
+                droppableContainers: args.droppableContainers.filter(
+                  (c) => !String(c.id).includes(':'),
+                ),
+              })
+            const hits = pointerWithin(args)
+            const edge =
+              hits.find((hit) => /^(left|right):/.test(String(hit.id))) ??
+              hits.find((hit) => String(hit.id).includes(':'))
+            const tile = hits.find((hit) => hit.id !== 'end')
+            return edge ? [edge] : tile ? [tile] : hits
+          }}
           onDragStart={(e) => G(String(e.active.id))}
           onDragCancel={() => G('')}
-          onDragMove={(e) => {
-            const r = e.active.rect.current.translated,
-              o = e.over?.rect
-            F(!!(r && o && r.top + r.height / 2 > o.top + o.height / 2))
-          }}
           onDragEnd={drop}
         >
           <div className="studio-grid">
@@ -310,17 +512,25 @@ export default function Studio({ section, close }: { section: Section; close: ()
               <SortableContext items={blocks}>
                 <div className="blocks">
                   {blocks.map((x) => (
-                    <Tile
-                      key={x.id}
-                      b={x}
-                      select={() => S(x.id)}
-                      active={x === b}
-                      after={
-                        drag.startsWith('palette:')
-                          ? after
-                          : blocks.findIndex((it) => it.id === drag) < blocks.indexOf(x)
-                      }
-                    />
+                    <Fragment key={x.id}>
+                      <Tile
+                        b={x}
+                        select={() => S(x.id)}
+                        active={x === b}
+                        split={
+                          x.type !== 'divider' &&
+                          draggedType !== 'divider' &&
+                          (!mates.has(x.id) || mates.get(x.id) === drag)
+                        }
+                      />
+                      {slots.has(x.id) && (
+                        <EmptyCell
+                          left={x}
+                          selected={b}
+                          move={(item) => place(x.id, item, 'right')}
+                        />
+                      )}
+                    </Fragment>
                   ))}
                 </div>
               </SortableContext>
@@ -345,13 +555,15 @@ export default function Studio({ section, close }: { section: Section; close: ()
                     <>
                       <label>
                         Width
-                        <select
+                        <Choice
+                          label="Width"
                           value={b.settings?.span || 'full'}
-                          onChange={(e) => setting({ span: e.target.value as 'full' | 'half' })}
-                        >
-                          <option value="full">Full</option>
-                          <option value="half">Half</option>
-                        </select>
+                          options={[
+                            ['full', 'Full'],
+                            ['half', 'Half'],
+                          ]}
+                          onChange={(v) => setting({ span: v as 'full' | 'half' })}
+                        />
                       </label>
                       {b.type === 'code' && (
                         <label>
@@ -371,14 +583,21 @@ export default function Studio({ section, close }: { section: Section; close: ()
                           onChange={(e) => setting({ placeholder: e.target.value })}
                         />
                       </label>
-                      <label>
-                        Default content
-                        <textarea
-                          rows={5}
-                          value={b.settings?.initial || ''}
-                          onChange={(e) => setting({ initial: e.target.value })}
+                      {b.id.startsWith('image-') ? (
+                        <PicturePicker
+                          replace={!!b.settings?.initial}
+                          onPick={(pic) => setting({ initial: pictureMarkdown(pic) })}
                         />
-                      </label>
+                      ) : (
+                        <label>
+                          Default content
+                          <textarea
+                            rows={5}
+                            value={b.settings?.initial || ''}
+                            onChange={(e) => setting({ initial: e.target.value })}
+                          />
+                        </label>
+                      )}
                       <label>
                         <input
                           type="checkbox"
@@ -389,7 +608,20 @@ export default function Studio({ section, close }: { section: Section; close: ()
                       </label>
                     </>
                   )}
-                  <Button variant="ghost" onClick={() => replace(blocks.filter((x) => x !== b))}>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      ask({
+                        title: 'Remove block?',
+                        detail: 'Remove “' + b.label + '” and its settings from this draft?',
+                        action: 'Remove block',
+                        run: () => {
+                          replace(blocks.filter((x) => x !== b))
+                          S('')
+                        },
+                      })
+                    }
+                  >
                     <Trash2 /> Remove
                   </Button>
                 </>
@@ -407,6 +639,6 @@ export default function Studio({ section, close }: { section: Section; close: ()
           </DragOverlay>
         </DndContext>
       )}
-    </Modal>
+    </section>
   )
 }

@@ -1,3 +1,7 @@
+import Image from '@tiptap/extension-image'
+import { PicturePicker, safeImage } from './Images'
+import { Popover } from 'radix-ui'
+import { Hash } from 'lucide-react'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
@@ -88,10 +92,29 @@ export default function Rich({
     current.current = next
     set(next)
   }
+  const [edit, setEdit] = useState<{
+    concept: boolean
+    from: number
+    to: number
+    value: string
+    x: number
+    y: number
+  } | null>(null)
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ codeBlock: false, link: { openOnClick: false } }),
       Markdown,
+      Image.extend({
+        renderHTML({ HTMLAttributes }) {
+          return [
+            'img',
+            {
+              ...HTMLAttributes,
+              src: safeImage(HTMLAttributes.src) ? HTMLAttributes.src : undefined,
+            },
+          ]
+        },
+      }).configure({ allowBase64: true }),
       TaskList,
       TaskItem.configure({ nested: true }),
       CodeBlockLowlight.configure({ lowlight }),
@@ -138,7 +161,7 @@ export default function Rich({
   if (!editor) return null
   return (
     <div className="rich prose">
-      <BubbleMenu editor={editor} className="bubble">
+      <BubbleMenu editor={editor} className="bubble" options={{ placement: 'bottom', offset: 8 }}>
         <button
           type="button"
           title="Bold"
@@ -160,19 +183,30 @@ export default function Rich({
         >
           <Code />
         </button>
-        <button
-          type="button"
-          title="Link"
-          onClick={() => {
-            const href = prompt('Link URL', editor.getAttributes('link').href || 'https://')
-            if (href !== null)
-              href
-                ? editor.chain().focus().setLink({ href }).run()
-                : editor.chain().focus().unsetLink().run()
-          }}
-        >
-          <Link />
-        </button>
+        {[false, true].map((concept) => (
+          <button
+            type="button"
+            title={concept ? 'Concept' : 'Link'}
+            key={String(concept)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              const { from, to } = editor.state.selection
+              const rect = e.currentTarget.getBoundingClientRect()
+              setEdit({
+                concept,
+                from,
+                to,
+                x: rect.left,
+                y: rect.bottom,
+                value: concept
+                  ? editor.state.doc.textBetween(from, to)
+                  : editor.getAttributes('link').href || '',
+              })
+            }}
+          >
+            {concept ? <Hash /> : <Link />}
+          </button>
+        ))}
         <button
           type="button"
           title="Highlight"
@@ -181,7 +215,102 @@ export default function Rich({
           <Highlighter />
         </button>
       </BubbleMenu>
+      <PicturePicker
+        replace={editor.isActive('image')}
+        onPick={(pic) => editor.chain().focus().setImage(pic).run()}
+      />
       <EditorContent editor={editor} />
+      {edit && (
+        <Popover.Root
+          open
+          modal
+          onOpenChange={(v) => {
+            if (!v) setEdit(null)
+          }}
+        >
+          <Popover.Anchor
+            virtualRef={{
+              current: { getBoundingClientRect: () => new DOMRect(edit.x, edit.y, 1, 1) },
+            }}
+          />
+          <Popover.Portal>
+            <Popover.Content
+              className="link-box"
+              sideOffset={10}
+              collisionPadding={14}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault()
+                editor.commands.focus()
+              }}
+            >
+              {(() => {
+                const value = edit.value.trim()
+                const valid = edit.concept
+                  ? !!value && !/[\[\]\n]/.test(value) && value.length <= 250
+                  : URL.canParse(value) && /^https?:\/\//i.test(value)
+                function apply() {
+                  if (!valid || !edit) return
+                  const chain = editor.chain().setTextSelection({ from: edit.from, to: edit.to })
+                  if (edit.concept)
+                    chain.insertContent({ type: 'text', text: '[[' + value + ']]' }).run()
+                  else chain.setLink({ href: value }).setTextSelection(edit.to).run()
+                  setEdit(null)
+                }
+                return (
+                  <>
+                    <label>
+                      {edit.concept ? 'Concept name' : 'Link URL'}
+                      <input
+                        value={edit.value}
+                        placeholder={edit.concept ? 'Concept' : 'https://example.com'}
+                        onChange={(e) => setEdit({ ...edit, value: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            apply()
+                          }
+                        }}
+                      />
+                    </label>
+                    {!valid && (
+                      <small>
+                        {edit.concept
+                          ? 'Enter a name without brackets.'
+                          : 'Enter an HTTP or HTTPS URL.'}
+                      </small>
+                    )}
+                    <div>
+                      {!edit.concept && editor.isActive('link') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            editor
+                              .chain()
+                              .setTextSelection({ from: edit.from, to: edit.to })
+                              .unsetLink()
+                              .run()
+                            setEdit(null)
+                          }}
+                        >
+                          Unlink
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="primary rounded-lg"
+                        disabled={!valid}
+                        onClick={apply}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </>
+                )
+              })()}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
       {menu && (
         <div className="slash" style={{ left: menu.x, top: menu.y }}>
           {menu.items.map((item, i) => (

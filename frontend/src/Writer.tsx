@@ -1,5 +1,10 @@
+import { topics, placements, placementFor, pageTags } from './topics'
+import { PicturePicker, pictureMarkdown } from './Images'
+import { toast } from 'sonner'
+import { Choice, useDecision } from './components/ui'
+import { Tabs } from 'radix-ui'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Maximize2, Trash2, Minimize2 } from 'lucide-react'
+import { Trash2, X } from 'lucide-react'
 import {
   api,
   defaults,
@@ -11,51 +16,45 @@ import {
   type Section,
   type Values,
 } from './api'
-import { Button, Modal } from './components/ui'
+import { Button } from './components/ui'
 import { Markdown, Blocks } from './Reading'
 const Rich = lazy(() => import('./Rich'))
-export function useGuard(dirty: boolean, save: () => void) {
+export function useGuard(save: () => void) {
   useEffect(() => {
-    const leave = (e: BeforeUnloadEvent) => {
-      if (dirty) {
-        e.preventDefault()
-        e.returnValue = true
-      }
-    }
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         save()
       }
     }
-    window.addEventListener('beforeunload', leave)
     window.addEventListener('keydown', key)
     return () => {
-      window.removeEventListener('beforeunload', leave)
       window.removeEventListener('keydown', key)
     }
   })
 }
+export type LeaveRef = React.RefObject<null | ((run: () => void) => void)>
 export default function Writer({
   entry,
   initial,
   topic: seed,
   close,
   done,
-  focus,
-  toggle,
+  leave,
 }: {
   entry?: Entry
   initial: Section
   topic: string
   close: () => void
   done: (s: Section, id?: string) => void
-  focus: boolean
-  toggle: () => void
+  leave: LeaveRef
 }) {
   const [title, T] = useState(entry?.title || ''),
     [topic, P] = useState(entry?.topic || seed),
-    [tags, G] = useState(entry?.tags || ''),
+    [placement, place] = useState(
+      entry?.section === 'directory' ? placementFor(entry.tags) : 'guide',
+    ),
+    [tags, G] = useState(entry?.section === 'directory' ? pageTags(entry.tags) : entry?.tags || ''),
     [section, S] = useState(initial)
   const [body, B] = useState(entry?.body || ''),
     [published, U] = useState(entry?.published || false)
@@ -64,8 +63,8 @@ export default function Writer({
   const [values, V] = useState<Values>(JSON.parse(entry?.content_json || '{}'))
   const [mode, M] = useState('Write'),
     [dirty, D] = useState(false),
-    [error, E] = useState(''),
     [busy, A] = useState(false)
+
   const form = useRef<HTMLFormElement>(null)
   const blocks = readBlocks(
     entry?.layout_json || layouts.find((l) => l.id === layoutId)?.published_json,
@@ -74,41 +73,63 @@ export default function Writer({
     if (!entry)
       api<Layout[]>('/layouts')
         .then(L)
-        .catch((e) => E(e.message))
+        .catch((e) => toast.error(e.message))
   }, [entry])
-  useGuard(dirty, () => form.current?.requestSubmit())
+  const { ask, dialog } = useDecision()
+  useGuard(() => {
+    if (!dialog) form.current?.requestSubmit()
+  })
   const change = (v: string) => {
     B(v)
     D(true)
   }
-  function choose(id: string) {
-    if (
-      layoutId &&
-      Object.values(values).some(Boolean) &&
-      !confirm('Replace current layout fields?')
-    )
-      return
-    I(id)
-    V(defaults(readBlocks(layouts.find((l) => l.id === id)?.published_json)))
-    M('Write')
+  function choose(id: string, next = section) {
+    const run = () => {
+      I(id)
+      if (next !== section) U(false)
+      S(next)
+      D(true)
+      V(defaults(readBlocks(layouts.find((l) => l.id === id)?.published_json)))
+      M('Write')
+    }
+    if (layoutId && Object.values(values).some(Boolean))
+      ask({
+        title: 'Replace layout fields?',
+        detail: 'Content entered in the current layout will be cleared.',
+        action: 'Replace fields',
+        run,
+      })
+    else run()
   }
   async function save() {
     if (busy) return
+    const savedTags =
+      section === 'directory'
+        ? [placement === 'guide' ? '' : placement, pageTags(tags)].filter(Boolean).join(',')
+        : tags
+    if (savedTags.length > 300) {
+      toast.error('Shorten the tags to fit the page settings.')
+      return
+    }
+    if (!title.trim() || !topic.trim()) {
+      toast.error('Enter a title and topic.')
+      return
+    }
     const missing = blocks.find(
       (b) => b.type !== 'divider' && b.settings?.required && !values[b.id]?.trim(),
     )
     if (missing) {
       M('Write')
-      return E('Complete ' + missing.label)
+      return toast.error('Complete ' + missing.label)
     }
     if (!layoutId && !body.trim()) {
       M('Write')
-      return E('Add some content before saving.')
+      return toast.error('Add some content before saving.')
     }
     if ((layoutId ? Object.values(values).join('') : body).length > 200000)
-      return E('Keep content under 200,000 characters.')
+      return toast.error('Keep content under 200,000 characters.')
     A(true)
-    E('')
+
     try {
       const item = await api<Entry>(
         '/library' + (entry ? '/' + entry.id : ''),
@@ -117,26 +138,44 @@ export default function Writer({
           section,
           title: title.trim(),
           topic: topic.trim(),
-          tags,
+          tags: savedTags,
           published: section === 'directory' && published,
           ...(layoutId ? { layoutId, content: values, body: '' } : { body }),
         },
       )
       done(section, item.id)
     } catch (e) {
-      E((e as Error).message)
+      toast.error((e as Error).message)
       A(false)
     }
   }
+  function discard(run: () => void) {
+    if (busy) return
+    if (!dirty) return run()
+    ask({
+      title: 'Discard changes?',
+      detail: 'Your unsaved writing will be lost.',
+      action: 'Discard changes',
+      run,
+    })
+  }
+  useEffect(() => {
+    leave.current = discard
+    return () => {
+      leave.current = null
+    }
+  })
   return (
-    <Modal
-      kind={'writer ' + (focus ? 'zen' : '')}
-      title={entry ? 'Edit page' : 'New page'}
-      close={() => {
-        if (!dirty || confirm('Discard unsaved changes?')) close()
-      }}
-    >
+    <article className="writer inline-writer">
+      <div className="editor-bar">
+        <strong>{entry ? 'Edit page' : 'New page'}</strong>
+        <Button title="Close" variant="ghost" onClick={() => discard(close)}>
+          <X />
+        </Button>
+      </div>
+      {dialog}
       <form
+        noValidate
         ref={form}
         onChange={() => D(true)}
         onSubmit={(e) => {
@@ -146,46 +185,28 @@ export default function Writer({
       >
         <div className="writer-scroll">
           <div className={'fields ' + (entry || seed ? 'filled' : '')}>
-            <select
-              aria-label="Section"
+            <Choice
+              label="Section"
               value={section}
               disabled={!!entry}
-              onChange={(e) => {
-                if (layoutId) {
-                  if (
-                    Object.values(values).some(Boolean) &&
-                    !confirm('Replace current layout fields?')
-                  )
-                    return
-                  I('')
-                  V({})
-                }
-                S(e.target.value as Section)
-              }}
-            >
-              {sections.map((s) => (
-                <option key={s} value={s}>
-                  {names[s]}
-                </option>
-              ))}
-            </select>
+              options={sections.filter((x) => x !== 'notes').map((x) => [x, names[x]])}
+              onChange={(x) => choose('', x as Section)}
+            />
             {!entry && (
-              <select
-                aria-label="Template"
+              <Choice
+                label="Template"
                 value={layoutId}
-                onChange={(e) => choose(e.target.value)}
-              >
-                <option value="">Markdown</option>
-                {layouts
-                  .filter((l) => l.section === section && l.published_json)
-                  .map((l) => (
-                    <option value={l.id} key={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  ['', 'Markdown'],
+                  ...layouts
+                    .filter((l) => l.section === section && l.published_json)
+                    .map((l) => [l.id, l.name] as [string, string]),
+                ]}
+                onChange={(id) => choose(id)}
+              />
             )}
             <input
+              list={section === 'directory' ? 'doc-topics' : undefined}
               placeholder="Topic"
               aria-label="Topic"
               required
@@ -200,6 +221,24 @@ export default function Writer({
               value={tags}
               onChange={(e) => G(e.target.value)}
             />
+            {section === 'directory' && (
+              <>
+                <datalist id="doc-topics">
+                  {topics.map((t) => (
+                    <option key={t.name} value={t.name} />
+                  ))}
+                </datalist>
+                <Choice
+                  label="Documentation placement"
+                  value={placement}
+                  options={placements}
+                  onChange={(v) => {
+                    place(v)
+                    D(true)
+                  }}
+                />
+              </>
+            )}
           </div>
           <input
             className="page-title"
@@ -212,19 +251,22 @@ export default function Writer({
             onChange={(e) => T(e.target.value)}
           />
           <div className="tabs">
-            {(layoutId ? ['Write', 'Preview'] : ['Write', 'Source', 'Preview']).map((m) => (
-              <Button
-                key={m}
-                variant="ghost"
-                className={mode === m ? 'active' : ''}
-                onClick={() => M(m)}
-              >
-                {m}
-              </Button>
-            ))}
-            <Button className="ml-auto" title="Focus mode" variant="ghost" onClick={toggle}>
-              {focus ? <Minimize2 /> : <Maximize2 />}
-            </Button>
+            <Tabs.Root value={mode} onValueChange={M}>
+              <Tabs.List aria-label="Editing mode" className="tabs">
+                {(layoutId ? ['Write', 'Preview'] : ['Write', 'Source', 'Preview']).map((m) => (
+                  <Tabs.Trigger
+                    key={m}
+                    value={m}
+                    className={'ghost rounded-lg ' + (mode === m ? 'active' : '')}
+                  >
+                    {m}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
+            </Tabs.Root>
+            {mode === 'Source' && (
+              <PicturePicker onPick={(pic) => change(body + '\n\n' + pictureMarkdown(pic))} />
+            )}
           </div>
           {mode === 'Preview' ? (
             <div className="prose">
@@ -240,59 +282,71 @@ export default function Writer({
           ) : (
             <Suspense fallback="Opening editor…">
               {layoutId ? (
-                blocks.map((b) => {
-                  const v = values[b.id] || '',
-                    update = (s: string) => {
-                      D(true)
-                      V((old) => ({ ...old, [b.id]: s }))
-                    }
-                  return b.type === 'divider' ? (
-                    <hr key={b.id} />
-                  ) : (
-                    <div key={b.id} className="field">
-                      {b.label}
-                      {b.settings?.required ? ' *' : ''}
-                      {b.type === 'heading' ? (
-                        <input
-                          value={v}
-                          placeholder={b.settings?.placeholder}
-                          onChange={(e) => update(e.target.value)}
-                        />
-                      ) : ['code', 'checklist'].includes(b.type) ||
-                        ['split', 'metadata'].includes(b.settings?.variant || '') ? (
-                        <textarea
-                          rows={4}
-                          placeholder={b.settings?.placeholder}
-                          value={v}
-                          onChange={(e) => update(e.target.value)}
-                        />
-                      ) : (
-                        <Rich value={v} change={update} placeholder={b.settings?.placeholder} />
-                      )}
-                    </div>
-                  )
-                })
+                <div className="blocks">
+                  {blocks.map((b) => {
+                    const v = values[b.id] || '',
+                      update = (s: string) => {
+                        D(true)
+                        V((old) => ({ ...old, [b.id]: s }))
+                      }
+                    return b.type === 'divider' ? (
+                      <hr key={b.id} />
+                    ) : (
+                      <div key={b.id} className={'field ' + (b.settings?.span || 'full')}>
+                        {b.label}
+                        {b.settings?.required ? ' *' : ''}
+                        {b.id.startsWith('image-') ? (
+                          <>
+                            <Markdown body={v} />
+                            <PicturePicker
+                              replace={!!v}
+                              onPick={(pic) => update(pictureMarkdown(pic))}
+                            />
+                          </>
+                        ) : b.type === 'heading' ? (
+                          <input
+                            value={v}
+                            placeholder={b.settings?.placeholder}
+                            onChange={(e) => update(e.target.value)}
+                          />
+                        ) : ['code', 'checklist'].includes(b.type) ||
+                          ['split', 'metadata'].includes(b.settings?.variant || '') ? (
+                          <textarea
+                            rows={4}
+                            placeholder={b.settings?.placeholder}
+                            value={v}
+                            onChange={(e) => update(e.target.value)}
+                          />
+                        ) : (
+                          <Rich value={v} change={update} placeholder={b.settings?.placeholder} />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               ) : (
                 <Rich value={body} change={change} />
               )}
             </Suspense>
           )}
         </div>
-        {error && <p role="alert">{error}</p>}
+
         <footer>
           {entry && (
             <Button
               variant="ghost"
               title="Delete page"
-              onClick={async () => {
-                if (confirm('Delete this page permanently?'))
-                  try {
+              onClick={() =>
+                ask({
+                  title: 'Delete page?',
+                  detail: 'Permanently delete “' + title + '”? This cannot be undone.',
+                  action: 'Delete page',
+                  run: async () => {
                     await api('/library/' + entry.id, 'DELETE')
                     done(section)
-                  } catch (e) {
-                    E((e as Error).message)
-                  }
-              }}
+                  },
+                })
+              }
             >
               <Trash2 />
             </Button>
@@ -311,6 +365,6 @@ export default function Writer({
           </Button>
         </footer>
       </form>
-    </Modal>
+    </article>
   )
 }

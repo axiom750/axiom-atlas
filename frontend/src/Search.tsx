@@ -1,7 +1,9 @@
+import { toast } from 'sonner'
+import { Lock, Globe2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Command } from 'cmdk'
 import { Search, Hash, Layers, FileText, Bookmark } from 'lucide-react'
-import { api, endpoint, route, sections, tags, names, type Entry, type Row } from './api'
+import { cleanText, api, endpoint, route, sections, tags, names, type Entry, type Row } from './api'
 import { Modal } from './components/ui'
 import { Code } from './Reading'
 
@@ -69,7 +71,10 @@ function useQuery(q: string, owner: boolean) {
         api<Row[]>(endpoint(owner) + '?q=' + encodeURIComponent(q), 'GET', undefined, ctrl.signal)
           .then(set)
           .catch(() => {
-            if (!ctrl.signal.aborted) E(true)
+            if (!ctrl.signal.aborted) {
+              E(true)
+              toast.error('Search failed. Try again.')
+            }
           }),
       130,
     )
@@ -137,7 +142,7 @@ export function Palette({ rows, owner, index, close }: { close: () => void } & P
               hits.some((r) => r.section === s) && (
                 <Command.Group
                   key={s}
-                  heading={['Directory lessons', 'Digest notes', 'Cheatsheets'][i]}
+                  heading={['Directory lessons', 'Digest notes', 'Cheatsheets', 'Notes'][i]}
                 >
                   {hits
                     .filter((r) => r.section === s)
@@ -150,16 +155,31 @@ export function Palette({ rows, owner, index, close }: { close: () => void } & P
                           route(s, r.id)
                         }}
                       >
-                        <FileText />
+                        <FileText className="badge-icon" />
                         <span>
                           <Hit text={r.title} q={q} />
                           <small>
                             <Hit
-                              text={(q && excerpt(index[r.id]?.body || '', q)) || r.topic}
+                              text={
+                                (q && excerpt(cleanText(index[r.id]?.body || ''), q)) || r.topic
+                              }
                               q={q}
                             />
                           </small>
                         </span>
+                        <div className="visibility">
+                          {r.published ? (
+                            <>
+                              <Globe2 />
+                              Public
+                            </>
+                          ) : (
+                            <>
+                              <Lock />
+                              Private
+                            </>
+                          )}
+                        </div>
                       </Command.Item>
                     ))}
                 </Command.Group>
@@ -181,7 +201,7 @@ export function Digest({ term, rows, index, owner }: Props & { term: string }) {
     <div className="digest">
       <small>Knowledge digest</small>
       <h1>{term}</h1>
-      {error && <p role="alert">Some results could not be loaded.</p>}
+
       {!related.length && <p>No related pages found.</p>}
       {sections.map((s) => {
         const group = related.filter((r) => r.section === s)
@@ -190,7 +210,7 @@ export function Digest({ term, rows, index, owner }: Props & { term: string }) {
             <section key={s}>
               <h2>{names[s]}</h2>
               {group.map((r) => {
-                const body = index[r.id]?.body || ''
+                const body = cleanText(index[r.id]?.body || '')
                 const snippets = Array.from(body.matchAll(/\x60{3}([^\n]*)\n([\s\S]*?)\x60{3}/g))
                 const detail = index[r.id]
                 const commands = JSON.parse(detail?.content_json || '{}')

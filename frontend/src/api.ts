@@ -1,4 +1,9 @@
-export const names = { directory: 'Directory', digest: 'Digest', cheatsheets: 'Cheatsheets' }
+export const names = {
+  directory: 'Directory',
+  digest: 'Digest',
+  cheatsheets: 'Cheatsheets',
+  notes: 'Notes',
+}
 export type Section = keyof typeof names
 export const sections = Object.keys(names) as Section[]
 export type Block = {
@@ -29,14 +34,80 @@ export type Row = {
   tags: string
   published: boolean
   bookmarked?: boolean
+  diary?: { date: string; page: number }
   updated_at: string
 }
 export type Entry = Row & {
+  design_json?: string
+  design_draft?: string
+  stickies?: Sticky[]
   body: string
   layout_id?: string
   layout_json?: string
   content_json?: string
   rendered_html?: string
+}
+export type Sticky = {
+  width?: number
+  height?: number
+  x?: number
+  y?: number
+  id: string
+  text: string
+  color: 'lemon' | 'mint' | 'rose' | 'sky'
+}
+export const today = () =>
+  new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+export const dateLabel = (date: string) =>
+  new Date(date + 'T12:00:00').toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+export const cleanText = (body: string) =>
+  body.replace(/data:image\/(?:webp|png|jpeg);base64,[a-z0-9+/=]+/gi, '')
+export const diaryTag = (date: string, page: number) => 'atlas:diary:' + date + ':' + page
+export const diaryBody = (body: string, stickies: Sticky[]) =>
+  body +
+  (stickies.length
+    ? '\n\n<!--atlas-stickies:' +
+      JSON.stringify(stickies).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e') +
+      '-->'
+    : '')
+// Reserved metadata on private Digest records keeps existing APIs and database intact.
+function decode(entry: Entry) {
+  const match =
+    entry.section === 'digest' &&
+    !entry.layout_id &&
+    entry.tags?.match(/^atlas:diary:(\d{4}-\d\d-\d\d):(\d+)(?:,|$)/)
+  if (!match) return entry
+  entry.diary = { date: match[1], page: Number(match[2]) }
+  entry.section = 'notes'
+  if (entry.body === '<!--atlas-empty-->') entry.body = ''
+  entry.tags = entry.tags.slice(match[0].length)
+  const trailer = entry.body?.match(/\n\n<!--atlas-stickies:(\[.*\])-->$/)
+  if (trailer) {
+    try {
+      const notes = JSON.parse(trailer[1])
+      if (
+        Array.isArray(notes) &&
+        notes.every(
+          (n) =>
+            n &&
+            typeof n.text === 'string' &&
+            typeof n.id === 'string' &&
+            ['lemon', 'mint', 'rose', 'sky'].includes(n.color),
+        )
+      ) {
+        entry.stickies = notes
+        entry.body = entry.body.slice(0, trailer.index)
+      }
+    } catch {
+      /* Preserve malformed metadata as source text. */
+    }
+  }
+  return entry
 }
 export type Values = Record<string, string>
 export const tags = (r: Row) =>
@@ -80,13 +151,21 @@ export async function api<T = void>(
             ? 'Check the fields and content limits.'
             : 'Request failed (' + res.status + '). Please retry.',
     )
-  return res.status === 204 ? (undefined as T) : res.json()
+  if (res.status === 204) return undefined as T
+  const payload = await res.json()
+  if (path.startsWith('/library'))
+    return (Array.isArray(payload) ? payload.map(decode) : decode(payload)) as T
+  return payload
 }
 export function route(section: Section, id?: string, digest?: string) {
+  if (digest && !location.pathname.startsWith('/admin')) {
+    dispatchEvent(new CustomEvent('docs-search', { detail: digest }))
+    return
+  }
   const q = new URLSearchParams({ section })
   if (id) q.set('entry', id)
   if (digest) q.set('digest', digest)
-  history.pushState(null, '', '/?' + q)
+  history.pushState(null, '', location.pathname + '?' + q)
   dispatchEvent(new Event('atlas-route'))
   window.scrollTo(0, 0)
 }

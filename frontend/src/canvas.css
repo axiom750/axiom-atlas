@@ -1,0 +1,123 @@
+.material-symbols-rounded {
+  font-size: 20px;
+  line-height: 1;
+  font-variation-settings:
+    'FILL' 0,
+    'wght' 440,
+    'GRAD' 0,
+    'opsz' 24;
+}
+.doc-canvas {
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-content: start;
+  isolation: isolate;
+}
+.doc-part {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.doc-part.wide {
+  grid-column: 1/-1;
+}
+.doc-part figure img,
+.doc-part video,
+.doc-part iframe {
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+}
+.doc-part iframe,
+.doc-part video {
+  aspect-ratio: 16/9;
+  background: #142424;
+}
+.doc-part figcaption {
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted);
+  margin: 8px 0;
+}
+.prose .reference-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 20px;
+  border-radius: 15px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 8px 0;
+}
+.reference-card small {
+  display: block;
+}
+.reference-card .material-symbols-rounded:first-child {
+  font-size: 26px;
+  padding: 10px;
+  background: var(--paper);
+  color: var(--green);
+  border-radius: 13px;
+}
+.reference-card span:last-child {
+  margin-left: auto;
+}
+.reference-card:hover {
+  border-color: var(--green);
+}
+.paper-card,
+.posted-note {
+  color: #393320;
+  padding: 20px;
+  border-radius: 3px 3px 17px 3px;
+  white-space: pre-wrap;
+  box-shadow: 0 6px 14px #36250414;
+  font:
+    italic 18px/1.5 Georgia,
+    serif;
+  overflow-wrap: anywhere;
+}
+.paper-card span {
+  float: right;
+}
+.posted-note {
+  position: absolute;
+  max-width: 100%;
+  overflow: auto;
+  z-index: 1;
+}
+.design-link,
+.design-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  padding: 8px 13px;
+  border-radius: 22px;
+  background: var(--lav);
+  color: var(--accent);
+  font-weight: 620;
+}
+.design-link:hover {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+@media (max-width: 680px) {
+  .doc-part.pair {
+    grid-column: 1/-1;
+  }
+  .posted-note {
+    position: static;
+    transform: none !important;
+    grid-column: 1/-1;
+    width: 100% !important;
+    height: auto !important;
+  }
+  .doc-canvas {
+    min-height: 0 !important;
+  }
+}

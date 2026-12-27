@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { Canvas } from './Canvas'
+import type { LeaveRef } from './Writer'
+const Notebook = lazy(() => import('./Notebook'))
+import { cleanText } from './api'
+import { BookHeart, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { Layers3, ChevronsDownUp, ChevronsUpDown, LayoutTemplate, SquarePen } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Search,
@@ -17,9 +24,6 @@ import {
   Maximize2,
   Minimize2,
   Link2,
-  Check,
-  Plus,
-  PanelsTopLeft,
   LogOut,
   PenLine,
   UserRound,
@@ -70,10 +74,11 @@ function Topic({ topic }: { topic: string }) {
   return <Icon style={{ color }} />
 }
 function Login({ close, done }: { close: () => void; done: () => void }) {
-  const [error, E] = useState('')
+  const E = toast.error
   return (
     <Modal title="Admin sign in" close={close}>
       <form
+        noValidate
         className="login"
         onSubmit={async (e) => {
           e.preventDefault()
@@ -107,7 +112,7 @@ function Login({ close, done }: { close: () => void; done: () => void }) {
             required
           />
         </label>
-        {error && <p role="alert">{error}</p>}
+
         <Button type="submit">Sign in</Button>
       </form>
     </Modal>
@@ -159,6 +164,9 @@ export default function App() {
     [entry, X] = useState<Entry>(),
     [query, Q] = useState(url),
     [rev, reload] = useState(0)
+  const leave: LeaveRef = useRef(null)
+  const [session, resetSession] = useState(0)
+  const [searching, search] = useState(false)
   const [view, V] = useState<View>(null),
     [focus, F] = useState(false),
     [drawer, W] = useState(false),
@@ -166,7 +174,6 @@ export default function App() {
     [saved, S] = useState(false)
   const [dark, D] = useState(localStorage.theme === 'dark'),
     [large, L] = useState(localStorage.size === 'large'),
-    [message, M] = useState(''),
     [error, E] = useState(''),
     [loaded, H] = useState(false)
   const [target, T] = useState<Section>('directory')
@@ -174,10 +181,14 @@ export default function App() {
   const section: Section = owner && sections.includes(s) ? s : 'directory'
   const term = query.get('digest')
   const path = endpoint(!!owner)
-  const index = useIndex(rows, !!owner, view === 'search' || !!term)
+  const index = useIndex(rows, !!owner, searching || !!term)
   const list = rows
     .filter((r) => r.section === section && (!saved || r.bookmarked))
-    .sort((a, b) => a.topic.localeCompare(b.topic) || a.title.localeCompare(b.title))
+    .sort((a, b) =>
+      section === 'notes'
+        ? b.diary!.page - a.diary!.page
+        : a.topic.localeCompare(b.topic) || a.title.localeCompare(b.title),
+    )
   const last = localStorage['atlas-' + path + section]
   const id =
     query.get('entry') ||
@@ -188,24 +199,65 @@ export default function App() {
   const pos = list.findIndex((r) => r.id === id)
   const item = entry?.id === id && selected ? entry : undefined
   const toggle = () => F((f) => !f)
+  const composing = view === 'new' || view === 'edit' || view === 'studio'
+  const notebook =
+    owner &&
+    section === 'notes' &&
+    !term &&
+    (view === 'new' || !!item?.diary || (loaded && !id && !saved))
+  const navigate = (run: () => void) => (leave.current ? leave.current(run) : run())
+  function finish() {
+    leave.current = null
+    V(null)
+    resetSession((n) => n + 1)
+  }
   const open = (v: View) => {
-    V(v)
     W(false)
+    if (v === 'search') {
+      search(true)
+      return
+    }
+    navigate(() => {
+      finish()
+      V(v)
+      window.scrollTo(0, 0)
+    })
   }
   function select(next: Section, key?: string) {
     W(false)
-    S(false)
     if (!owner && next !== 'directory') {
       T(next)
       open('login')
       return
     }
-    route(next, key)
+    navigate(() => {
+      leave.current = null
+      S(false)
+      route(next, key)
+    })
   }
+  function savedNote(page: Entry) {
+    X(page)
+    R((old) => [page, ...old.filter((r) => r.id !== page.id)])
+    V(null)
+    S(false)
+    const params = new URLSearchParams({ section: 'notes', entry: page.id })
+    history.replaceState(null, '', '/admin?' + params)
+    Q(params)
+    localStorage['atlas-/librarynotes'] = page.id
+  }
+  const activeUrl = useRef(location.href)
+  activeUrl.current = location.origin + '/admin?' + query.toString()
   useEffect(() => {
     const read = () => {
-      Q(url())
-      W(false)
+      const next = location.href
+      if (leave.current) history.replaceState(null, '', activeUrl.current)
+      navigate(() => {
+        history.replaceState(null, '', next)
+        finish()
+        Q(url())
+        W(false)
+      })
     }
     window.addEventListener('atlas-route', read)
     window.addEventListener('popstate', read)
@@ -218,7 +270,7 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
-    if (owner === null) return
+    if (!owner) return
     let ok = true
     api<Row[]>(path)
       .then((items) => {
@@ -257,11 +309,8 @@ export default function App() {
     localStorage.size = large ? 'large' : 'normal'
   }, [dark, large])
   useEffect(() => {
-    if (message) {
-      const t = setTimeout(() => M(''), 2300)
-      return () => clearTimeout(t)
-    }
-  }, [message])
+    if (error) toast.error(error)
+  }, [error])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.key === 'Escape' && !view) {
@@ -271,7 +320,7 @@ export default function App() {
       if (!e.metaKey && !e.ctrlKey) return
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (!view || view === 'search') open(view ? null : 'search')
+        search((v) => !v)
       }
       if (e.code === 'Backslash') {
         e.preventDefault()
@@ -295,38 +344,78 @@ export default function App() {
       )
       X(updated)
       R((old) => old.map((r) => (r.id === id ? { ...r, bookmarked: updated.bookmarked } : r)))
-      M(updated.bookmarked ? 'Bookmark added' : 'Bookmark removed')
+      toast.success(updated.bookmarked ? 'Bookmark added' : 'Bookmark removed')
       if (saved && !updated.bookmarked) route(section)
     } catch (e) {
-      M((e as Error).message)
+      toast.error((e as Error).message)
     }
   }
+  const nextPage = rows.reduce((max, row) => Math.max(max, row.diary?.page || 0), 0) + 1
+  const groups = new Map<string, Row[]>()
+  for (const r of list) {
+    if (!groups.has(r.topic)) groups.set(r.topic, [])
+    groups.get(r.topic)!.push(r)
+  }
+  const [folded, fold] = useState(new Set<string>())
+  const topicKey = (topic: string) => section + '/' + topic
+  const allClosed = [...groups.keys()].every((t) => folded.has(topicKey(t)))
+  function toggleTopics(keys: string[], hide: boolean) {
+    fold((previous) => {
+      const next = new Set(previous)
+      for (const name of keys) hide ? next.add(topicKey(name)) : next.delete(topicKey(name))
+      return next
+    })
+  }
+  useEffect(() => {
+    if (selected) toggleTopics([selected.topic], false)
+  }, [section, id, selected?.topic])
+  useEffect(() => {
+    if (!selected || term) return
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelectorAll<HTMLElement>('.lessons .reading')
+        .forEach((el) => el.scrollIntoView({ block: 'nearest' }))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [id, drawer, collapsed, focus, selected?.topic, term])
+  if (owner === null) return <div className="loading">{error || 'Loading workspace…'}</div>
+  if (!owner) return <Login close={() => location.replace('/')} done={() => O(true)} />
   const sidebar = (
     <>
       <div className="brand">
-        <svg viewBox="0 0 34 34" fill="none">
-          <path fill="currentColor" d="M15 3a2.3 2.3 0 0 1 4 0l14 26h-8L17 13 9 29H1Z" />
-          <path fill="currentColor" d="m17 19 5 10H12Z" />
-        </svg>
-        AxiomAtlas
+        <div className="atlas-symbol">
+          <Layers3 />
+        </div>
+        <span>
+          Axiom<span>Atlas</span>
+        </span>
+        {owner && (
+          <Button title="New page" variant="ghost" onClick={() => open('new')}>
+            <SquarePen />
+          </Button>
+        )}
       </div>
       <button className="search" onClick={() => open('search')}>
         <Search />
-        Search<kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl K'}</kbd>
+        Search library<kbd>{navigator.platform.includes('Mac') ? 'Cmd K' : 'Ctrl K'}</kbd>
       </button>
       <nav>
         {sections.map((x, i) => {
-          const Icon = [BookOpen, NotebookPen, TerminalSquare][i]
+          const Icon = [BookOpen, NotebookPen, TerminalSquare, BookHeart][i]
           return (
-            <button
-              key={x}
-              className={section === x && !term ? 'selected' : ''}
-              onClick={() => select(x)}
-            >
-              {section === x && !term && <motion.span layoutId="tab" className="tab" />}
+            <button key={x} className={section === x ? 'selected' : ''} onClick={() => select(x)}>
+              {section === x && (
+                <motion.span layoutId="tab" className="tab" transition={{ duration: 0.16 }} />
+              )}
               <Icon />
-              {names[x]}
-              {!owner && i > 0 ? <Lock className="ml-auto tiny" /> : null}
+              <span>{names[x]}</span>
+              {!owner && i > 0 ? (
+                <Lock className="ml-auto tiny" />
+              ) : (
+                <span className="nav-count" aria-hidden="true">
+                  {rows.filter((r) => r.section === x).length}
+                </span>
+              )}
             </button>
           )
         })}
@@ -335,59 +424,122 @@ export default function App() {
         <small>
           {saved ? 'Saved pages' : section === 'directory' ? 'Lessons' : names[section]}
         </small>
-        {owner && (
-          <button
-            title="Show bookmarks"
-            className={saved ? 'current' : ''}
-            onClick={() => {
-              S(!saved)
-              route(section)
-            }}
-          >
-            <Bookmark />
-          </button>
-        )}
+        <div>
+          {owner && (
+            <Button
+              variant="ghost"
+              title={saved ? 'Show all pages' : 'Show bookmarks'}
+              className={saved ? 'current' : ''}
+              onClick={() => {
+                navigate(() => {
+                  leave.current = null
+                  S(!saved)
+                  route(section)
+                })
+              }}
+            >
+              <Bookmark fill={saved ? 'currentColor' : 'none'} />
+            </Button>
+          )}
+          {groups.size > 0 && (
+            <Button
+              variant="ghost"
+              title={allClosed ? 'Expand topics' : 'Collapse topics'}
+              onClick={() => toggleTopics([...groups.keys()], !allClosed)}
+            >
+              {allClosed ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            </Button>
+          )}
+        </div>
       </div>
       <div className="lessons">
-        {list.map((r) => (
-          <button
-            key={r.id}
-            title={r.title}
-            className={id === r.id && !term ? 'reading' : ''}
-            onClick={() => route(section, r.id)}
-          >
-            <Topic topic={r.topic} />
-            <span>
-              <small>{r.topic}</small>
-              {r.title}
-            </span>
-            {r.bookmarked && <Bookmark className="tiny" />}
-          </button>
-        ))}
+        {[...groups].map(([topic, pages]) => {
+          const foldedTopic = folded.has(topicKey(topic))
+          return (
+            <section className="topic-group" key={topic}>
+              <button
+                className="topic-heading"
+                aria-expanded={!foldedTopic}
+                onClick={() => toggleTopics([topic], !foldedTopic)}
+              >
+                <Topic topic={topic} />
+                <span>{topic}</span>
+                <ChevronRight className="tiny" />
+              </button>
+              {!foldedTopic && (
+                <div className="page-tree">
+                  {pages.map((r) => {
+                    const active = id === r.id && !term
+                    return (
+                      <button
+                        key={r.id}
+                        className={active ? 'reading' : ''}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => route(section, r.id)}
+                      >
+                        <span>
+                          {r.diary && (
+                            <small className="diary-number">
+                              Page {String(r.diary.page).padStart(2, '0')} · {r.diary.date}
+                            </small>
+                          )}
+                          {r.title}
+                        </span>
+                        {r.bookmarked && <Bookmark className="tiny" fill="currentColor" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          )
+        })}
         {loaded && !list.length && <p>{saved ? 'No bookmarks yet.' : 'No pages yet.'}</p>}
       </div>
       {owner && (
         <div className="admin">
-          <Button onClick={() => open('new')}>
-            <Plus />
-            New page
-          </Button>
-          <Button variant="ghost" onClick={() => open('studio')}>
-            <PanelsTopLeft />
-            Template Studio
-          </Button>
+          <a className="public-link" href="/admin/design">
+            <span className="material-symbols-rounded">dashboard_customize</span>Design docs
+          </a>
+          <a className="public-link" href="/" target="_blank" rel="noopener">
+            <Globe2 className="badge-icon" />
+            View documentation
+          </a>
+          {section === 'notes' ? (
+            <Button onClick={() => open('new')}>
+              <Plus />
+              New diary page
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => open('studio')}>
+              <LayoutTemplate className="badge-icon" />
+              Template Studio
+            </Button>
+          )}
         </div>
       )}
       <div className="account">
+        {owner && (
+          <div className="profile">
+            <div>
+              <UserRound />
+            </div>
+            <span>
+              Admin<small>Personal workspace</small>
+            </span>
+          </div>
+        )}
         <button
           onClick={async () => {
             if (owner) {
-              try {
-                await api('/auth/logout', 'POST')
-                location.replace('/')
-              } catch (e) {
-                M((e as Error).message)
-              }
+              navigate(async () => {
+                try {
+                  await api('/auth/logout', 'POST')
+                  location.replace('/')
+                } catch (e) {
+                  toast.error((e as Error).message)
+                }
+              })
             } else {
               T(section)
               open('login')
@@ -395,9 +547,9 @@ export default function App() {
           }}
         >
           {owner ? <LogOut /> : <UserRound />}
-          {owner ? 'Sign out' : 'Admin sign in'}
+          {owner ? <span className="sr-only">Sign out</span> : 'Admin sign in'}
         </button>
-        <button title="Switch theme" onClick={() => D(!dark)}>
+        <button aria-label="Switch theme" onClick={() => D(!dark)}>
           {dark ? <Sun /> : <Moon />}
         </button>
       </div>
@@ -448,7 +600,16 @@ export default function App() {
             )}
           </div>
           <div className="actions">
-            {owner && item && !term && (
+            {item && section === 'directory' && !term && !composing && (
+              <a
+                className="design-link"
+                href={'/admin/design?entry=' + encodeURIComponent(item.id)}
+              >
+                <span className="material-symbols-rounded">draw</span>
+                {item.design_draft ? 'Resume draft' : 'Design page'}
+              </a>
+            )}
+            {owner && item && !term && !notebook && !composing && (
               <Button variant="ghost" onClick={() => open('edit')}>
                 <PenLine />
                 Edit
@@ -464,7 +625,7 @@ export default function App() {
                 <Search />
               </Button>
             )}
-            {item && !term && (
+            {item && !term && !composing && (
               <>
                 <Button
                   variant="ghost"
@@ -473,14 +634,14 @@ export default function App() {
                     try {
                       await navigator.clipboard.writeText(
                         location.origin +
-                          '/?section=' +
+                          (item.published ? '/?section=' : '/admin?section=') +
                           section +
                           '&entry=' +
                           encodeURIComponent(id),
                       )
-                      M('Link copied')
+                      toast.success('Link copied')
                     } catch {
-                      M('Clipboard unavailable')
+                      toast.error('Clipboard unavailable')
                     }
                   }}
                 >
@@ -524,99 +685,144 @@ export default function App() {
             <Minimize2 />
           </Button>
         )}
-        <div className="workspace">
-          {error ? (
-            <div role="alert">
-              {error} <button onClick={() => location.reload()}>Retry</button>
-            </div>
-          ) : term ? (
-            <Digest term={term} index={index} rows={rows} owner={!!owner} />
-          ) : item ? (
-            <article key={item.id}>
-              <div className="topic">
-                <button onClick={() => route(section, undefined, item.topic)}>
-                  <Topic topic={item.topic} />
-                  {item.topic}
-                </button>
-              </div>
-              <h1>{item.title}</h1>
-              <div className="meta">
-                <Clock3 />
-                {Math.max(1, Math.ceil(item.body.split(/\s+/).length / 200))} min read
-                <i />
-                {item.published ? (
-                  <>
-                    <Globe2 />
-                    Public lesson
-                  </>
-                ) : (
-                  <>
-                    <Lock />
-                    Private
-                  </>
-                )}
-                {tags(item).map((t) => (
-                  <button key={t} onClick={() => route(section, undefined, t)}>
-                    #{t}
-                  </button>
-                ))}
-              </div>
-              <div className="article-body prose">
-                {item.layout_json ? (
-                  <Blocks
-                    blocks={readBlocks(item.layout_json)}
-                    values={JSON.parse(item.content_json || '{}')}
-                  />
-                ) : (
-                  <Markdown
-                    body={item.body}
-                    graph={id === 'doc-0' && item.title === 'Reading commit history'}
-                  />
-                )}
-              </div>
-              <div className="pager">
-                {[list[pos - 1], list[pos + 1]].map((r, i) =>
-                  r ? (
-                    <button key={r.id} onClick={() => route(section, r.id)}>
-                      {!i && <ChevronLeft />}
-                      <span>
-                        <small>{i ? 'Next' : 'Previous'}</small>
-                        {r.title}
-                      </span>
-                      {!!i && <ChevronRight />}
-                    </button>
-                  ) : (
-                    <span key={i} />
-                  ),
-                )}
-              </div>
-            </article>
-          ) : (
-            <div>
-              {loaded && !selected ? (
-                <>
-                  <h2>{id ? 'Page unavailable' : 'No pages here yet'}</h2>
-                  <Button
-                    onClick={() =>
-                      id || saved ? select(section) : owner ? open('new') : select('directory')
-                    }
-                  >
-                    {id || saved ? 'View all' : 'New page'}
-                  </Button>
-                </>
+        <div className={'workspace ' + (composing ? 'composing' : '')}>
+          {notebook || composing ? (
+            <Suspense fallback={<div className="loading">Opening…</div>}>
+              {notebook ? (
+                <Notebook
+                  key={session}
+                  leave={leave}
+                  entry={view === 'new' ? undefined : item}
+                  nextPage={nextPage}
+                  saved={savedNote}
+                  deleted={() => {
+                    finish()
+                    X(undefined)
+                    R((old) => old.filter((r) => r.id !== id))
+                    route('notes')
+                    toast.success('Page deleted')
+                  }}
+                />
+              ) : view === 'studio' ? (
+                <Studio leave={leave} section={section} close={finish} />
               ) : (
-                'Loading…'
+                <Writer
+                  leave={leave}
+                  initial={section}
+                  topic={item?.topic || ''}
+                  entry={view === 'edit' ? item : undefined}
+                  close={finish}
+                  done={(s, key) => {
+                    finish()
+                    S(false)
+                    reload((v) => v + 1)
+                    route(s, key)
+                    toast.success(key ? 'Page saved' : 'Page deleted')
+                  }}
+                />
               )}
-            </div>
+            </Suspense>
+          ) : (
+            <>
+              {error ? (
+                <div>
+                  <button onClick={() => location.reload()}>Retry loading library</button>
+                </div>
+              ) : term ? (
+                <Digest term={term} index={index} rows={rows} owner={!!owner} />
+              ) : item ? (
+                <article key={item.id}>
+                  <div className="topic">
+                    <button onClick={() => route(section, undefined, item.topic)}>
+                      <Topic topic={item.topic} />
+                      {item.topic}
+                    </button>
+                  </div>
+                  <h1>{item.title}</h1>
+                  <div className="meta">
+                    <Clock3 />
+                    {Math.max(1, Math.ceil(cleanText(item.body).split(/\s+/).length / 200))} min
+                    read
+                    <i />
+                    {item.published ? (
+                      <>
+                        <Globe2 />
+                        Public lesson
+                      </>
+                    ) : (
+                      <>
+                        <Lock />
+                        Private
+                      </>
+                    )}
+                    {tags(item).map((t) => (
+                      <button key={t} onClick={() => route(section, undefined, t)}>
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="article-body prose">
+                    {item.design_json ? (
+                      <Canvas entry={item} />
+                    ) : item.layout_json ? (
+                      <Blocks
+                        blocks={readBlocks(item.layout_json)}
+                        values={JSON.parse(item.content_json || '{}')}
+                      />
+                    ) : (
+                      <Markdown
+                        body={item.body}
+                        graph={
+                          id === 'doc-0' &&
+                          item.title === 'Reading commit history' &&
+                          !item.body.includes('](data:image/')
+                        }
+                      />
+                    )}
+                  </div>
+                  <div className="pager">
+                    {[list[pos - 1], list[pos + 1]].map((r, i) =>
+                      r ? (
+                        <button key={r.id} onClick={() => route(section, r.id)}>
+                          {!i && <ChevronLeft />}
+                          <span>
+                            <small>{i ? 'Next' : 'Previous'}</small>
+                            {r.title}
+                          </span>
+                          {!!i && <ChevronRight />}
+                        </button>
+                      ) : (
+                        <span key={i} />
+                      ),
+                    )}
+                  </div>
+                </article>
+              ) : (
+                <div>
+                  {loaded && !selected ? (
+                    <>
+                      <h2>{id ? 'Page unavailable' : 'No pages here yet'}</h2>
+                      <Button
+                        onClick={() =>
+                          id || saved ? select(section) : owner ? open('new') : select('directory')
+                        }
+                      >
+                        {id || saved ? 'View all' : 'New page'}
+                      </Button>
+                    </>
+                  ) : (
+                    'Loading…'
+                  )}
+                </div>
+              )}
+              {item && !term && !focus && !item.diary && (
+                <Outline key={'outline-' + item.id} entry={item} />
+              )}
+            </>
           )}
-          {item && !term && !focus && <Outline key={'outline-' + item.id} entry={item} />}
         </div>
       </main>
-      {message && (
-        <div role="status" className="toast">
-          {message}
-        </div>
-      )}
+
       {view === 'login' && (
         <Login
           close={() => V(null)}
@@ -627,29 +833,9 @@ export default function App() {
           }}
         />
       )}
-      {view === 'search' && (
-        <Palette rows={rows} index={index} owner={!!owner} close={() => V(null)} />
+      {searching && (
+        <Palette rows={rows} index={index} owner={!!owner} close={() => search(false)} />
       )}
-      <Suspense fallback={<div className="toast">Opening…</div>}>
-        {owner && (view === 'new' || view === 'edit') && (
-          <Writer
-            initial={section}
-            topic={item?.topic || ''}
-            entry={view === 'edit' ? item : undefined}
-            focus={focus}
-            toggle={toggle}
-            close={() => V(null)}
-            done={(s, key) => {
-              V(null)
-              S(false)
-              reload((v) => v + 1)
-              route(s, key)
-              M(key ? 'Page saved' : 'Page deleted')
-            }}
-          />
-        )}
-        {owner && view === 'studio' && <Studio section={section} close={() => V(null)} />}
-      </Suspense>
     </div>
   )
 }

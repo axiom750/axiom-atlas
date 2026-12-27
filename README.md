@@ -1,13 +1,33 @@
 # AxiomAtlas
 
-Visitors can browse published Directory lessons. Sign in to write pages, bookmark references and access private Digest notes and Cheatsheets. New pages in the editor start private. Select **Public lesson** to publish a Directory page.
+The home page shows public documentation for everyone, including signed-in readers. Bookmark [the private workspace](http://127.0.0.1:5173/admin) to sign in. The public site has no sign-in link. Configure your production frontend host to serve the app entry point for direct visits to /admin and /admin/design.
+
+## Design and publish documentation
+
+Open **Design docs** in the workspace or go to [the designer](http://127.0.0.1:5173/admin/design). Choose a topic overview, examples, an existing Directory page or **New document**. The title, topic and placement determine where a document appears. Documents can be guides, topic overviews or examples. The most recently updated published overview and examples replace each topic's defaults. Earlier published entries remain accessible as guides.
+
+- Select a section to edit it in place. Insert text, headings, images, code, videos, links or dividers after the selected section. Drag sections by their handles or use the arrow controls. Two adjacent half-width sections share a row.
+- Drag any of the four colored pads onto the page. Drag the tape to move a sticky and its corners to resize it. On narrow screens, published stickies stack below the text for readability.
+- Choose **Position** on the toolbar to dock it on the left, right, top or bottom. This preference stays in the browser.
+- **Save draft** keeps a revision private. **Visitor preview** uses the visitor layout with your unsaved changes. **Publish** replaces the live page. **View live** opens it in another tab. Save before navigating away.
+- The designer accepts PNG, JPEG and WebP uploads and compresses them for inline storage. Video sections support YouTube and Vimeo embeds, direct HTTPS MP4 and WebM URLs, and links to other hosts. Publishing an embed allows the reader's browser to contact its provider.
+
+The original Directory editor still saves a public lesson immediately. Use **Design page** when you need to stage changes. To withdraw a published page, clear **Public lesson** in the original editor and save. Avoid editing the same page in both editors at once.
 
 ## Reading and writing
 
 - Press Ctrl+K or Cmd+K to find a page, topic or concept. Choose a topic or concept to see related pages, commands and bookmarks. The search index loads on demand and stays in memory.
 - Press Ctrl+\ or Cmd+\ for focus mode. Reading settings include a larger type size and dark theme. This browser remembers the last page ID in each section.
-- Choose **New page** to write. Type `/` for blocks, select text to format it, or open **Source** for raw Markdown. Tag a concept with `[[Concept]]`. Use **Preview** to review the result and Ctrl+S or Cmd+S to save. Saving closes the editor. There is no background autosave.
+- Choose **New page** to write. Type `/` for blocks, select text to format it, or open **Source** for raw Markdown. Tag a concept with `[[Concept]]`. Use **Preview** to review the result and Ctrl+S or Cmd+S to save. Directory, Digest and Cheatsheets use an in-page editor with explicit saving. Notes saves automatically.
 - Use **Source** for syntax outside the rich editor's supported formats. Rich edits serialize the document through Tiptap and may normalize Markdown formatting.
+
+## Private diary and images
+
+Open **Notes** and type directly on the lined page. Your diary saves automatically after a short pause. Choose **New diary page** for another dated, numbered page. Drag a lemon, mint, rose or sky sticky from the toolbar onto the paper. Type or paste a reminder, choose a color, drag the tape to move it, or drag a corner to resize it. You can also focus the tape or a corner and use the arrow keys. Notes are private and appear separately from Digest.
+
+Choose **Image** in the editor or paste an image into the rich text area. Add a description before inserting it. PNG, JPEG and WebP files up to 12 MB are compressed locally. Embedded images share the 200,000-character page limit with your text. For layout pages, drag an Image block into Template Studio. Only use a template default image if it can be shared with every page using that template.
+
+Wait for **Saved** in Notes or save other pages before refreshing or closing the browser. The app asks before discarding edits inside the workspace. It does not use a browser unload prompt.
 
 ## Reusable page layouts
 
@@ -21,7 +41,7 @@ Use PowerShell with Java 21 and Node.js 24 with npm. Set JAVA_HOME to your JDK d
 
 1. From this folder run .\local.ps1 in one terminal.
 2. Run .\local.ps1 -Frontend in a second terminal. The first run installs dependencies with npm ci. Vite binds to 127.0.0.1 on port 5173 and proxies /api to port 8081.
-3. Open http://127.0.0.1:5173. Choose Admin sign in.
+3. Open http://127.0.0.1:5173 for documentation or http://127.0.0.1:5173/admin for the workspace.
 
 The local profile binds to loopback and saves H2 data in backend/.atlas. The script generates ATLAS_LOCAL_PASSWORD on first use. Preserve it in .env. Stop the API before backing up the local database and keep backups and credentials private. Local content requires a separate data migration before moving to PostgreSQL.
 

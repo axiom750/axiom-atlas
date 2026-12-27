@@ -14,6 +14,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class ApiSecurityTest {
     @Autowired MockMvc mvc;
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void stagedChangesStayPrivateUntilPublished() throws Exception {
+        String payload = """
+            {"section":"directory","title":"Revised","topic":"Git","body":"private-revision",
+             "designJson":"{}","published":true,"stageOnly":true}
+            """;
+        var admin = user("admin").roles("ADMIN");
+        var token = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf();
+        mvc.perform(put("/api/library/doc-0").with(admin).contentType("application/json").content(payload))
+            .andExpect(status().isForbidden());
+        mvc.perform(put("/api/library/doc-0").with(admin).with(token).contentType("application/json").content(payload))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.design_draft").isNotEmpty());
+        mvc.perform(get("/api/learn/doc-0")).andExpect(jsonPath("$.design_draft").doesNotExist())
+            .andExpect(jsonPath("$.title").value("Reading commit history"));
+        mvc.perform(get("/api/learn").param("q","private-revision")).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(put("/api/library/doc-0").with(admin).with(token).contentType("application/json")
+            .content(payload.replace("\"stageOnly\":true","\"stageOnly\":false")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.design_draft").isEmpty());
+        mvc.perform(get("/api/learn/doc-0")).andExpect(jsonPath("$.title").value("Revised"))
+            .andExpect(jsonPath("$.design_json").value("{}"));
+    }
     @Test void publicReadingIsLimitedToPublishedLessons() throws Exception {
         mvc.perform(get("/api/learn/doc-0")).andExpect(status().isOk())
             .andExpect(jsonPath("$.bookmarked").doesNotExist());

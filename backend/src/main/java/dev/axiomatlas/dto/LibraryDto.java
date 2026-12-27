@@ -12,5 +12,6 @@ public final class LibraryDto {
         @NotBlank @Size(max=180) String title,
         @Size(max=200000) String body,
         @Size(max=300) String tags, Boolean published,
-        String layoutId, Map<String,String> content) {}
+        String layoutId, Map<String,String> content,
+        @Size(max=2000000) String designJson, Boolean stageOnly) {}
 }

@@ -1,0 +1,232 @@
+import { useState, useRef, useLayoutEffect, lazy, Suspense } from 'react'
+import { toast } from 'sonner'
+import { Trash2, Check, LoaderCircle, RotateCcw, Settings2 } from 'lucide-react'
+import { api, diaryBody, diaryTag, today, type Entry, type Sticky } from './api'
+import { Button, useDecision } from './components/ui'
+import { Stamp, Stickies, position, StickyPad } from './Diary'
+import { useGuard, type LeaveRef } from './Writer'
+const Rich = lazy(() => import('./Rich'))
+
+export default function Notebook({
+  entry,
+  nextPage,
+  leave,
+  saved,
+  deleted,
+}: {
+  entry?: Entry
+  nextPage: number
+  leave: LeaveRef
+  saved: (entry: Entry) => void
+  deleted: () => void
+}) {
+  const [stamp] = useState(() => entry?.diary ?? { date: today(), page: nextPage })
+  const [draft, setDraft] = useState(() => ({
+    title: entry?.title || '',
+    body: entry?.body || '',
+    topic: entry?.topic || '',
+    tags: entry?.tags || '',
+    notes: entry?.stickies || ([] as Sticky[]),
+  }))
+  const paper = useRef<HTMLDivElement>(null)
+  const [mode, modeTo] = useState<'write' | 'source'>('write')
+  const [status, setStatus] = useState(entry ? 'Saved' : 'New page')
+  const { dialog, ask } = useDecision()
+  const latest = useRef(draft)
+  const stored = useRef(draft)
+  const id = useRef(entry?.id)
+  const timer = useRef<number | undefined>(undefined)
+  const saving = useRef<Promise<boolean> | null>(null)
+  const pendingDelete = useRef(false)
+  const [deleting, setDeleting] = useState(false)
+  const onSaved = useRef(saved)
+  onSaved.current = saved
+
+  // One writer per open page. A POST must finish before subsequent edits can PUT its ID.
+  async function drain() {
+    try {
+      while (latest.current !== stored.current && !pendingDelete.current) {
+        const snapshot = latest.current
+        const notes = snapshot.notes
+        const body = diaryBody(snapshot.body, notes)
+        if (!id.current && !body.trim() && !snapshot.title.trim()) {
+          setStatus('New page')
+          return true
+        }
+        const tags = [diaryTag(stamp.date, stamp.page), snapshot.tags].filter(Boolean).join(',')
+        if (tags.length > 300 || body.length > 200000)
+          throw Error('Shorten tags or page content to save this note.')
+        setStatus('Saving')
+        const page = await api<Entry>(
+          '/library' + (id.current ? '/' + id.current : ''),
+          id.current ? 'PUT' : 'POST',
+          {
+            section: 'digest',
+            published: false,
+            title: snapshot.title.trim() || 'Notes for ' + stamp.date,
+            topic: snapshot.topic.trim() || 'Journal',
+            tags,
+            body: body.trim() ? body : '<!--atlas-empty-->',
+          },
+        )
+        id.current = page.id
+        stored.current = snapshot
+        onSaved.current(page)
+      }
+      setStatus('Saved')
+      return true
+    } catch (error) {
+      setStatus('Retry save')
+      toast.error((error as Error).message)
+      return false
+    }
+  }
+  function flush() {
+    clearTimeout(timer.current)
+    if (!saving.current)
+      saving.current = drain().finally(() => {
+        saving.current = null
+      })
+    return saving.current
+  }
+  function change(patch: Partial<typeof draft>) {
+    if (pendingDelete.current) return
+    latest.current = { ...latest.current, ...patch }
+    setDraft(latest.current)
+    setStatus('Unsaved')
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(flush, 650)
+  }
+  useGuard(() => {
+    if (!dialog) void flush()
+  })
+  useLayoutEffect(() => {
+    leave.current = async (run) => {
+      if (!pendingDelete.current && (await flush())) run()
+    }
+    const hide = () => {
+      if (document.hidden) void flush()
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      leave.current = null
+      clearTimeout(timer.current)
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [])
+  function remove() {
+    ask({
+      title: 'Delete diary page?',
+      detail: 'This permanently removes the page and its sticky notes.',
+      action: 'Delete page',
+      run: async () => {
+        pendingDelete.current = true
+        setDeleting(true)
+        clearTimeout(timer.current)
+        try {
+          await saving.current
+          if (id.current) await api('/library/' + id.current, 'DELETE')
+          deleted()
+        } catch (e) {
+          pendingDelete.current = false
+          setDeleting(false)
+          setStatus('Retry save')
+          throw e
+        }
+      },
+    })
+  }
+  return (
+    <article className="diary notebook">
+      {dialog}
+      <Stamp {...stamp} />
+      <div className="note-tools">
+        <button
+          className="sync"
+          onClick={() => void flush()}
+          disabled={status !== 'Retry save'}
+          aria-live="polite"
+        >
+          {status === 'Saved' ? (
+            <Check />
+          ) : status === 'Saving' ? (
+            <LoaderCircle className="animate-spin" />
+          ) : status === 'Retry save' ? (
+            <RotateCcw />
+          ) : null}
+          {status}
+        </button>
+        <StickyPad paper={paper} add={(note) => change({ notes: [...draft.notes, note] })} />
+        <Button variant="ghost" onClick={() => modeTo(mode === 'write' ? 'source' : 'write')}>
+          {mode === 'write' ? 'Source' : 'Write'}
+        </Button>
+        {id.current && (
+          <Button title="Delete page" variant="ghost" onClick={remove}>
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      <div inert={deleting}>
+        <input
+          aria-label="Title"
+          placeholder="Untitled"
+          className="page-title"
+          value={draft.title}
+          maxLength={180}
+          onChange={(e) => change({ title: e.target.value })}
+        />
+        <details className="note-properties">
+          <summary>
+            <Settings2 />
+            {draft.topic || 'Journal'}
+            {draft.tags ? ' / ' + draft.tags : ''}
+          </summary>
+          <div className="fields">
+            <input
+              aria-label="Topic"
+              maxLength={80}
+              value={draft.topic}
+              placeholder="Journal"
+              onChange={(e) => change({ topic: e.target.value })}
+            />
+            <input
+              aria-label="Tags"
+              value={draft.tags}
+              maxLength={265}
+              placeholder="Tags"
+              onChange={(e) => change({ tags: e.target.value })}
+            />
+          </div>
+        </details>
+        <div
+          ref={paper}
+          className="paper-body"
+          style={{
+            minHeight: Math.max(
+              640,
+              ...draft.notes.map((n, i) => position(n, i).y + position(n, i).height + 50),
+            ),
+          }}
+        >
+          <Stickies notes={draft.notes} change={(notes) => change({ notes })} />
+          {mode === 'source' ? (
+            <textarea
+              className="source"
+              aria-label="Markdown source"
+              value={draft.body}
+              onChange={(e) => change({ body: e.target.value })}
+            />
+          ) : (
+            <Suspense fallback="Opening page…">
+              <Rich
+                value={draft.body}
+                change={(body) => change({ body })}
+                placeholder="Write here, or type / for commands…"
+              />
+            </Suspense>
+          )}
+        </div>
+      </div>
+    </article>
+  )
+}

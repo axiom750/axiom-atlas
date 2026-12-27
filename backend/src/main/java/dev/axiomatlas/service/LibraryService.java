@@ -49,7 +49,8 @@ public class LibraryService {
         String id=UUID.randomUUID().toString();
         String layout = publishedLayout(d);
         PageContent page = pageContent(d, layout);
-        repository.insert(id, d, page, layout, visible(d, true));
+        repository.insert(id, d, page, layout, !Boolean.TRUE.equals(d.stageOnly()) && visible(d, true));
+        if (d.designJson()!=null) repository.design(id,d.designJson());
         return read(id);
     }
 
@@ -60,7 +61,16 @@ public class LibraryService {
         if (!Objects.equals(priorEntry.get("layout_id"),d.layoutId()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page layout cannot change");
         PageContent page=pageContent(d,(String)priorEntry.get("layout_json"));
-        repository.update(id, d, page, visible(d, prior));
+        if (!d.section().equals(priorEntry.get("section")))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (Boolean.TRUE.equals(d.stageOnly())) {
+            if (!"directory".equals(d.section()) || d.designJson()==null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            repository.stage(id,json.writeValueAsString(d));
+        } else {
+            repository.update(id, d, page, visible(d, prior));
+            if (d.designJson()!=null) repository.design(id,d.designJson());
+        }
         return read(id);
     }
 

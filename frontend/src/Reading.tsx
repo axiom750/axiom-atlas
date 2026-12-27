@@ -1,33 +1,43 @@
+import { safeImage } from './Images'
+import { toast } from 'sonner'
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { Marked } from 'marked'
 const marked = new Marked({
-  renderer: { html: ({ text }) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;') },
+  renderer: {
+    image: ({ href, text }) =>
+      safeImage(href)
+        ? '<img src="' +
+          href +
+          '" alt="' +
+          text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') +
+          '">'
+        : text.replaceAll('<', '&lt;'),
+    html: ({ text }) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
+  },
 })
-import { Check, Copy, Terminal, Info } from 'lucide-react'
+import { Copy, Terminal, Info, TriangleAlert, BadgeCheck } from 'lucide-react'
 import { route, type Block, type Values } from './api'
 
 export function Code({ text, language }: { text: string; language?: string }) {
-  const [label, set] = useState('Copy')
   return (
     <div className="code">
       <div>
-        <Terminal />
+        <Terminal className="badge-icon" />
         {language || 'Terminal'}
         <button
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(text)
-              set('Copied')
+              toast.success('Code copied')
             } catch {
-              set('Select code to copy')
+              toast.error('Clipboard unavailable. Select the code to copy it.')
             }
-            setTimeout(() => set('Copy'), 1800)
           }}
           type="button"
         >
-          {label === 'Copied' ? <Check /> : <Copy />}
-          {label}
+          <Copy /> Copy
         </button>
       </div>
       <pre>
@@ -89,6 +99,9 @@ export function GitGraph() {
 }
 export function Markdown({ body, graph = false }: { body: string; graph?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [snippets, setSnippets] = useState<
+    { mount: HTMLElement; language?: string; text: string }[]
+  >([])
   useEffect(() => {
     if (graph) return
     const host = ref.current!
@@ -123,35 +136,35 @@ export function Markdown({ body, graph = false }: { body: string; graph?: boolea
         'pre',
         'code',
         'input',
+        'img',
       ],
-      ALLOWED_ATTR: ['href', 'title', 'class', 'disabled', 'checked', 'type', 'start'],
+      ALLOWED_ATTR: [
+        'alt',
+        'src',
+        'href',
+        'title',
+        'class',
+        'disabled',
+        'checked',
+        'type',
+        'start',
+      ],
     })
     host.querySelectorAll('input').forEach((i) => {
       i.type = 'checkbox'
       i.disabled = true
     })
-    host.querySelectorAll('pre').forEach((pre) => {
+    const snippets = Array.from(host.querySelectorAll('pre'), (pre) => {
       const code = pre.querySelector('code')
-      const box = document.createElement('div'),
-        bar = document.createElement('div'),
-        copy = document.createElement('button')
-      box.className = 'code'
-      bar.textContent = '❯_  ' + (code?.className.replace('language-', '') || 'Terminal')
-      copy.type = 'button'
-      copy.textContent = 'Copy'
-      copy.onclick = async () => {
-        try {
-          await navigator.clipboard.writeText((code?.textContent || '').replace(/\n$/, ''))
-          copy.textContent = 'Copied'
-        } catch {
-          copy.textContent = 'Select code'
-        }
-        setTimeout(() => (copy.textContent = 'Copy'), 1700)
+      const mount = document.createElement('div')
+      pre.replaceWith(mount)
+      return {
+        mount,
+        language: code?.className.replace('language-', ''),
+        text: (code?.textContent || '').replace(/\n$/, ''),
       }
-      bar.append(copy)
-      pre.replaceWith(box)
-      box.append(bar, pre)
     })
+    setSnippets(snippets)
     host.querySelectorAll('blockquote').forEach((q) => {
       const p = q.querySelector('p')
       if (!p) return
@@ -209,7 +222,14 @@ export function Markdown({ body, graph = false }: { body: string; graph?: boolea
       </>
     )
   }
-  return <div ref={ref} className="markdown" />
+  return (
+    <>
+      <div ref={ref} className="markdown" />
+      {snippets.map(({ mount, text, language }) =>
+        createPortal(<Code text={text} language={language} />, mount),
+      )}
+    </>
+  )
 }
 export function Blocks({ blocks, values }: { blocks: Block[]; values: Values }) {
   return (
@@ -260,7 +280,13 @@ export function Blocks({ blocks, values }: { blocks: Block[]; values: Values }) 
             ) : b.type === 'callout' ? (
               <aside>
                 <strong>
-                  <Info />
+                  {kind === 'warning' ? (
+                    <TriangleAlert className="badge-icon" />
+                  ) : kind === 'practice' ? (
+                    <BadgeCheck className="badge-icon" />
+                  ) : (
+                    <Info className="badge-icon" />
+                  )}
                   {b.label}
                 </strong>
                 {md}

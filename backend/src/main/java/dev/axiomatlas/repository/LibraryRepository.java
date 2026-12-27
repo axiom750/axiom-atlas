@@ -19,7 +19,7 @@ public class LibraryRepository {
     }
 
     public Optional<Map<String,Object>> lesson(String id) {
-        return db.queryForList("select library.id,library.section,library.topic,library.title,library.tags,library.body,library.layout_json,library.content_json,page_layouts.name as layout_name,library.updated_at,library.published from library left join page_layouts on library.layout_id=page_layouts.id where library.id=? and library.section='directory' and library.published=true",id)
+        return db.queryForList("select library.id,library.section,library.topic,library.title,library.tags,library.body,library.layout_json,library.content_json,library.design_json,page_layouts.name as layout_name,library.updated_at,library.published from library left join page_layouts on library.layout_id=page_layouts.id where library.id=? and library.section='directory' and library.published=true",id)
             .stream().findFirst();
     }
 
@@ -48,6 +48,14 @@ public class LibraryRepository {
     public void update(String id, Draft d, PageContent page, boolean published) {
         db.update("update library set topic=?,title=?,body=?,tags=?,published=?,content_json=?,updated_at=current_timestamp where id=? and section=?",
             d.topic().strip(),d.title().strip(),page.body(),Objects.toString(d.tags(),""),published,page.json(),id,d.section());
+    }
+
+    public void stage(String id, String draft) {
+        db.update("update library set design_draft=? where id=? and section='directory'",draft,id);
+    }
+
+    public void design(String id, String design) {
+        db.update("update library set design_json=?, design_draft=null where id=? and section='directory'",design,id);
     }
 
     public void bookmark(String id, boolean enabled) {
