@@ -139,6 +139,11 @@
 .reader-outline > div:hover {
   background: var(--side);
 }
+/* Keep the footer below the fold while a direct guide is resolving. */
+.doc-reserved,
+.public-docs .doc-view {
+  min-height: 100svh;
+}
 .doc-opening {
   position: absolute;
   inset: 100% 0 auto;

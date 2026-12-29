@@ -1,3 +1,4 @@
+import type { IconName } from './Canvas'
 import { Viewport, StyleFields } from './SectionStyle'
 import { encode } from './Images'
 import { DropdownMenu } from 'radix-ui'
@@ -175,7 +176,7 @@ function ToolButton({
   place,
 }: {
   label: string
-  icon: string
+  icon: IconName
   paper: React.RefObject<HTMLDivElement | null>
   place: (target?: DropPoint) => void
 }) {
@@ -271,7 +272,7 @@ function ToolButton({
   )
 }
 
-const tools: [Part['kind'], string, string][] = [
+const tools: [Part['kind'], IconName, string][] = [
   ['text', 'notes', 'Text'],
   ['heading', 'title', 'Heading'],
   ['image', 'image', 'Image'],
@@ -300,6 +301,7 @@ export default function Designer() {
   const [error, fail] = useState('')
   const [filter, search] = useState('')
   const seq = useRef(0)
+  const request = useRef<AbortController | null>(null)
   const [loading, wait] = useState(false)
   const lastHref = useRef(location.href)
   const back = useRef<((href: string) => void) | null>(null)
@@ -307,17 +309,21 @@ export default function Designer() {
     const params = new URL(href, location.origin).searchParams
     const id = params.get('entry')
     const topic = params.get('topic')?.trim()
+    request.current?.abort()
+    const { signal } = (request.current = new AbortController())
     const version = ++seq.current
     wait(true)
     try {
       if (!page) {
-        const me = await api<{ authenticated: boolean }>('/auth/me')
+        const me = await api<{ authenticated: boolean }>('/auth/me', 'GET', undefined, signal)
         if (!me.authenticated) {
           location.replace('/admin')
           return
         }
       }
-      const directory = (await api<Row[]>('/library')).filter((r) => r.section === 'directory')
+      const directory = (await api<Row[]>('/library', 'GET', undefined, signal)).filter(
+        (r) => r.section === 'directory',
+      )
       async function read() {
         if (!id && !topic) return
         const seed = topics.find((t) => key(t.name) === key(topic || ''))
@@ -352,7 +358,9 @@ export default function Designer() {
             }
           : blank
         const item =
-          target === 'new' ? initial : await api<Entry>('/library/' + encodeURIComponent(target))
+          target === 'new'
+            ? initial
+            : await api<Entry>('/library/' + encodeURIComponent(target), 'GET', undefined, signal)
         if (item.section !== 'directory') throw Error('Choose a Directory page.')
         return item
       }
@@ -374,6 +382,7 @@ export default function Designer() {
   useEffect(() => {
     void load(location.href, true)
     return () => {
+      request.current?.abort()
       seq.current++
     }
   }, [])
@@ -875,7 +884,7 @@ function Editor({
           style={{ maxWidth: preview ? size : '100%', marginInline: 'auto' }}
         >
           <Docs
-            designer={{ home: url, go }}
+            designer={{ home: url, go, directory }}
             draft={draft}
             titleField={
               !preview && role === 'guide' ? (

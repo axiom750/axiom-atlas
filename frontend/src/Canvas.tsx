@@ -5,12 +5,89 @@ import { Blocks, Markdown, Code } from './Reading'
 import { safeImage } from './Images'
 import './canvas.css'
 
-export function Icon({ name }: { name: string }) {
-  return (
-    <span aria-hidden="true" className="material-symbols-rounded">
-      {name}
-    </span>
-  )
+import {
+  Pin,
+  PlayCircle,
+  Link2,
+  ArrowUpRight,
+  GripVertical,
+  ArrowLeft,
+  Plus,
+  Pencil,
+  FileText,
+  PenLine,
+  ExternalLink,
+  Eye,
+  Upload,
+  Check,
+  ArrowUp,
+  ArrowDown,
+  StretchHorizontal,
+  Columns2,
+  Copy,
+  Trash2,
+  CirclePlus,
+  Undo2,
+  AlignLeft,
+  Heading,
+  Image,
+  Code as CodeIcon,
+  Video,
+  Minus,
+  NotebookPen,
+  FilePlus,
+  BookOpen,
+  History,
+  Bookmark,
+  FilePen,
+  LayoutDashboard,
+  PanelsTopLeft,
+  BringToFront,
+} from 'lucide-react'
+
+const icons = {
+  push_pin: Pin,
+  play_circle: PlayCircle,
+  link: Link2,
+  north_east: ArrowUpRight,
+  drag_indicator: GripVertical,
+  arrow_back: ArrowLeft,
+  add: Plus,
+  edit: Pencil,
+  article: FileText,
+  draw: PenLine,
+  open_in_new: ExternalLink,
+  visibility: Eye,
+  publish: Upload,
+  check: Check,
+  arrow_upward: ArrowUp,
+  arrow_downward: ArrowDown,
+  width_full: StretchHorizontal,
+  view_column: Columns2,
+  content_copy: Copy,
+  delete: Trash2,
+  add_circle: CirclePlus,
+  undo: Undo2,
+  notes: AlignLeft,
+  title: Heading,
+  image: Image,
+  code: CodeIcon,
+  smart_display: Video,
+  horizontal_rule: Minus,
+  edit_note: NotebookPen,
+  post_add: FilePlus,
+  auto_stories: BookOpen,
+  history: History,
+  bookmark: Bookmark,
+  draft: FilePen,
+  space_dashboard: LayoutDashboard,
+  dashboard_customize: PanelsTopLeft,
+  flip_to_front: BringToFront,
+}
+export type IconName = keyof typeof icons
+export function Icon({ name }: { name: IconName }) {
+  const Glyph = icons[name]
+  return <Glyph aria-hidden="true" className="atlas-icon" size="1em" />
 }
 export type Part = SectionStyle & {
   span?: number

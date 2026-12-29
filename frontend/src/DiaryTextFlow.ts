@@ -1,8 +1,8 @@
 // A shaped float reserves space for the sticky notes without changing the Markdown document.
 export function wrapDiaryText(paper: HTMLDivElement) {
   const editor = paper.querySelector<HTMLElement>('.tiptap')
-  if (!editor) return
-  const area = editor.getBoundingClientRect()
+  // Reserve the float before TipTap attaches its editable node.
+  const area = (editor ?? paper.querySelector('.rich') ?? paper).getBoundingClientRect()
   const width = Math.max(0, area.width - 6)
   const clamp = (value: number) => Math.min(width, Math.max(0, value))
   const stickies = Array.from(paper.querySelectorAll('.sticky-paper'), (sticky) => {

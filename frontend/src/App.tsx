@@ -1,7 +1,7 @@
 import { topics } from './topics'
 import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
-import { Canvas } from './Canvas'
+import { Canvas, Icon } from './Canvas'
 import type { LeaveRef } from './Writer'
 const Notebook = lazy(() => import('./Notebook'))
 import { cleanText } from './api'
@@ -57,7 +57,7 @@ import {
   type Row,
 } from './api'
 import { Markdown, Blocks } from './Reading'
-import { Palette, Digest, useIndex } from './Search'
+import { Palette, Digest } from './Search'
 import { Button, Modal } from './components/ui'
 const Writer = lazy(() => import('./Writer'))
 const Studio = lazy(() => import('./Studio'))
@@ -71,7 +71,7 @@ function Topic({ topic }: { topic: string }) {
 function Login({ close, done }: { close: () => void; done: () => void }) {
   const E = toast.error
   return (
-    <Modal title="Admin sign in" close={close}>
+    <Modal title="Admin sign in" kind="sign-in" close={close}>
       <form
         noValidate
         className="login"
@@ -202,15 +202,11 @@ function WorkspaceHome({
       <h1>Study desk</h1>
       <div className="quick-links">
         <button onClick={() => select('notes')}>
-          <span aria-hidden="true" className="material-symbols-rounded">
-            edit_note
-          </span>
+          <Icon name="edit_note" />
           Open diary
         </button>
         <a href="/admin/design?entry=new">
-          <span aria-hidden="true" className="material-symbols-rounded">
-            post_add
-          </span>
+          <Icon name="post_add" />
           Design a guide
         </a>
       </div>
@@ -218,9 +214,9 @@ function WorkspaceHome({
         {groups.map(([name, group], i) => (
           <section key={name} className={'desk-panel desk-' + i}>
             <h2>
-              <span aria-hidden className="material-symbols-rounded">
-                {['auto_stories', 'history', 'bookmark', 'draft', 'edit_note'][i]}
-              </span>
+              <Icon
+                name={(['auto_stories', 'history', 'bookmark', 'draft', 'edit_note'] as const)[i]}
+              />
               {name}
             </h2>
             {!group.length && (
@@ -293,7 +289,6 @@ export default function App() {
   const section: Section = owner && sections.includes(s) ? s : 'directory'
   const term = query.get('digest')
   const path = endpoint(!!owner)
-  const index = useIndex(rows, !!owner, term)
   const { list, id } = pageList(rows, section, saved, query, path)
   const selected = list.find((r) => r.id === id)
   const pos = list.findIndex((r) => r.id === id)
@@ -315,7 +310,9 @@ export default function App() {
     resetSession((n) => n + 1)
   }
   const pending = useRef<AbortController | null>(null)
+  const [opening, setOpening] = useState<{ id: string; section: Section } | null>(null)
   const open = (v: View) => {
+    setOpening(null)
     pending.current?.abort()
     W(false)
     if (v === 'search') {
@@ -374,6 +371,7 @@ export default function App() {
     const filter = push ? (detail.bookmarks ?? (params.has('entry') && saved)) : false
     const { id, list } = pageList(rows, section, filter, params, path)
     const sameDiary = section === 'notes' && entry?.id === id && notebook
+    setOpening({ id, section })
     const fetchPage = !sameDiary && !params.has('digest') && list.some((r) => r.id === id)
     try {
       const [page] = await Promise.all([
@@ -398,6 +396,8 @@ export default function App() {
       })
     } catch (error) {
       if (!c.signal.aborted) toast.error((error as Error).message)
+    } finally {
+      if (pending.current === c) setOpening(null)
     }
   })
   useLayoutEffect(() => {
@@ -409,10 +409,16 @@ export default function App() {
     }
     window.addEventListener('atlas-route', read)
     window.addEventListener('popstate', read)
-    api<{ authenticated: boolean }>('/auth/me')
-      .then((x) => O(x.authenticated))
-      .catch((e) => E(e.message))
+    const auth = new AbortController()
+    api<{ authenticated: boolean }>('/auth/me', 'GET', undefined, auth.signal)
+      .then((x) => {
+        if (!auth.signal.aborted) O(x.authenticated)
+      })
+      .catch((e) => {
+        if (!auth.signal.aborted) E(e.message)
+      })
     return () => {
+      auth.abort()
       pending.current?.abort()
       window.removeEventListener('atlas-route', read)
       window.removeEventListener('popstate', read)
@@ -420,18 +426,21 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (!owner) return
-    let ok = true
-    api<Row[]>(path)
+    const ctrl = new AbortController()
+    if (section === 'notes' && !term) void import('./Notebook').catch(() => {})
+    api<Row[]>(path, 'GET', undefined, ctrl.signal)
       .then((items) => {
-        if (ok) {
+        if (!ctrl.signal.aborted) {
           R(items)
           H(true)
           E('')
         }
       })
-      .catch((e) => E(e.message))
+      .catch((e) => {
+        if (!ctrl.signal.aborted) E(e.message)
+      })
     return () => {
-      ok = false
+      ctrl.abort()
     }
   }, [owner])
   useEffect(() => {
@@ -440,20 +449,20 @@ export default function App() {
       localStorage['atlas-' + path + section] = id
       return
     }
-    let ok = true
-    api<Entry>(path + '/' + id)
+    const ctrl = new AbortController()
+    api<Entry>(path + '/' + encodeURIComponent(id), 'GET', undefined, ctrl.signal)
       .then((x) => {
-        if (ok) {
+        if (!ctrl.signal.aborted) {
           X(x)
           E('')
           localStorage['atlas-' + path + section] = x.id
         }
       })
       .catch((e) => {
-        if (ok) E(e.message)
+        if (!ctrl.signal.aborted) E(e.message)
       })
     return () => {
-      ok = false
+      ctrl.abort()
     }
   }, [id, path, term, rows])
   useEffect(() => {
@@ -573,9 +582,7 @@ export default function App() {
       </button>
       <nav>
         <button className={view === 'home' ? 'selected' : ''} onClick={() => open('home')}>
-          <span aria-hidden="true" className="material-symbols-rounded">
-            space_dashboard
-          </span>
+          <Icon name="space_dashboard" />
           Study desk
         </button>
         {sections.map((x, i) => {
@@ -584,6 +591,7 @@ export default function App() {
             <button
               key={x}
               className={view !== 'home' && section === x ? 'selected' : ''}
+              aria-busy={opening?.section === x || undefined}
               onClick={() => select(x)}
             >
               <Icon />
@@ -660,9 +668,7 @@ export default function App() {
                       localStorage.setItem('atlas.pins.v1', JSON.stringify(list))
                     }}
                   >
-                    <span aria-hidden="true" className="material-symbols-rounded">
-                      push_pin
-                    </span>
+                    <Icon name="push_pin" />
                   </button>
                 </div>
                 {!foldedTopic && (
@@ -674,6 +680,7 @@ export default function App() {
                           key={r.id}
                           className={active ? 'reading' : ''}
                           aria-current={active ? 'page' : undefined}
+                          aria-busy={opening?.id === r.id || undefined}
                           onClick={() => route(section, r.id)}
                         >
                           <span>
@@ -698,9 +705,7 @@ export default function App() {
       {owner && (
         <div className="admin">
           <a className="public-link" href="/admin/design" onClick={follow}>
-            <span aria-hidden="true" className="material-symbols-rounded">
-              dashboard_customize
-            </span>
+            <Icon name="dashboard_customize" />
             Design docs
           </a>
           <a
@@ -808,6 +813,11 @@ export default function App() {
         )}
       </AnimatePresence>
       <main>
+        {opening && (
+          <div className="workspace-pending">
+            <Loader />
+          </div>
+        )}
         <header className="topbar backdrop-blur-md">
           <Button
             variant="ghost"
@@ -867,9 +877,7 @@ export default function App() {
                 className="design-link"
                 href={'/admin/design?entry=' + encodeURIComponent(item.id)}
               >
-                <span aria-hidden="true" className="material-symbols-rounded">
-                  draw
-                </span>
+                <Icon name="draw" />
                 {item.design_draft ? 'Resume draft' : 'Design page'}
               </a>
             )}
@@ -942,7 +950,13 @@ export default function App() {
             <Minimize2 />
           </Button>
         )}
-        <div className={'workspace ' + (composing ? 'composing' : '')}>
+        <div
+          className={
+            'workspace ' +
+            (composing ? 'composing' : '') +
+            (section === 'notes' && !term && !view ? ' diary-view' : '')
+          }
+        >
           {view === 'home' ? (
             <WorkspaceHome rows={rows} select={select} />
           ) : notebook || composing ? (
@@ -981,7 +995,11 @@ export default function App() {
                   <button onClick={() => location.reload()}>Retry loading library</button>
                 </div>
               ) : term ? (
-                <Digest term={term} index={index} rows={rows} owner={!!owner} />
+                loaded ? (
+                  <Digest key={term} term={term} rows={rows} />
+                ) : (
+                  <Loader />
+                )
               ) : item ? (
                 <article className="library-article" key={item.id}>
                   <div className="topic">
@@ -1096,7 +1114,6 @@ export default function App() {
             })
           }
           rows={rows}
-          index={index}
           owner={!!owner}
           close={() => search(false)}
         />

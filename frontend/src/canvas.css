@@ -1,11 +1,8 @@
-.material-symbols-rounded {
+.atlas-icon {
   font-size: 20px;
-  line-height: 1;
-  font-variation-settings:
-    'FILL' 0,
-    'wght' 440,
-    'GRAD' 0,
-    'opsz' 24;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
 }
 .doc-canvas {
   display: grid;
@@ -57,7 +54,7 @@
 .reference-card small {
   display: block;
 }
-.reference-card .material-symbols-rounded:first-child {
+.reference-card .atlas-icon:first-child {
   font-size: 26px;
   padding: 10px;
   background: var(--paper);

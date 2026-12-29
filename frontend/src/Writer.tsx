@@ -62,6 +62,14 @@ export default function Writer({
   const [layouts, L] = useState<Layout[]>([]),
     [layoutId, I] = useState(entry?.layout_id || '')
   const [values, V] = useState<Values>(JSON.parse(entry?.content_json || '{}'))
+  const pendingBody = useRef<(() => string) | null>(null)
+  function captureBody() {
+    if (!pendingBody.current) return body
+    const value = pendingBody.current()
+    pendingBody.current = null
+    B(value)
+    return value
+  }
   const [mode, M] = useState('Write'),
     [dirty, D] = useState(false),
     [busy, A] = useState(false)
@@ -86,6 +94,7 @@ export default function Writer({
   }
   function choose(id: string, next = section) {
     const run = () => {
+      captureBody()
       I(id)
       if (next !== section) U(false)
       S(next)
@@ -104,6 +113,7 @@ export default function Writer({
   }
   async function save() {
     if (busy) return
+    const body = captureBody()
     const savedTags =
       section === 'directory'
         ? [placement === 'guide' ? '' : placement, pageTags(tags)].filter(Boolean).join(',')
@@ -253,7 +263,13 @@ export default function Writer({
             onChange={(e) => T(e.target.value)}
           />
           <div className="tabs">
-            <Tabs.Root value={mode} onValueChange={M}>
+            <Tabs.Root
+              value={mode}
+              onValueChange={(mode) => {
+                captureBody()
+                M(mode)
+              }}
+            >
               <Tabs.List aria-label="Editing mode" className="tabs">
                 {(layoutId ? ['Write', 'Preview'] : ['Write', 'Source', 'Preview']).map((m) => (
                   <Tabs.Trigger
@@ -327,7 +343,13 @@ export default function Writer({
                   })}
                 </div>
               ) : (
-                <Rich value={body} change={change} />
+                <Rich
+                  value={body}
+                  defer={(read) => {
+                    pendingBody.current = read
+                    D(true)
+                  }}
+                />
               )}
             </Suspense>
           )}

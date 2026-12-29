@@ -745,12 +745,38 @@ h1 {
   color: var(--accent);
   text-decoration: underline;
 }
+.loading-message {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  white-space: nowrap;
+}
 .atlas-loader {
+  position: relative;
   width: 28px;
   height: 28px;
   margin: 32px auto;
   color: var(--accent);
   pointer-events: none;
+}
+.workspace-pending {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 10;
+}
+.workspace-pending .atlas-loader {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.sidebar button[aria-busy="true"], .docs a[aria-busy="true"] {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+  cursor: progress;
 }
 .atlas-loader.page-loader {
   position: fixed;
@@ -1659,12 +1685,18 @@ input[type='file'][hidden] {
 .ProseMirror-selectednode {
   outline: 2px solid var(--accent);
 }
+html[data-session-locked] body > :not(.session-lock) {
+  display: none !important;
+}
+.session-lock {
+  pointer-events: auto;
+}
 .rich .image-btn {
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--accent);
 }
-.workspace:has(.diary) {
+.workspace:is(.diary-view, :has(.diary)) {
   display: block;
   max-width: 1020px;
   padding-top: 36px;
@@ -1811,7 +1843,7 @@ input[type='file'][hidden] {
   .tabs {
     flex-wrap: wrap;
   }
-  .workspace:has(.diary) {
+  .workspace:is(.diary-view, :has(.diary)) {
     padding: 18px 10px;
   }
 }
@@ -2302,7 +2334,7 @@ nav button > *:not(.tab) {
   gap: 4px;
   justify-content: center;
 }
-.sticky-paper .colors .material-symbols-rounded {
+.sticky-paper .colors .atlas-icon {
   font-size: 15px;
 }
 .sticky-paper .colors button {

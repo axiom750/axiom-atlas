@@ -38,6 +38,13 @@ export default function Notebook({
   const [status, setStatus] = useState(entry ? 'Saved' : 'New page')
   const { dialog, ask } = useDecision()
   const latest = useRef(draft)
+  // TipTap owns the live document. Read it synchronously before saving or leaving Write mode.
+  const pendingBody = useRef<(() => string) | null>(null)
+  function captureBody() {
+    if (!pendingBody.current) return
+    latest.current = { ...latest.current, body: pendingBody.current() }
+    pendingBody.current = null
+  }
   const stored = useRef(draft)
   const id = useRef(entry?.id)
   const revision = useRef(entry?.revision)
@@ -47,6 +54,7 @@ export default function Notebook({
   const lastEdit = useRef(0)
   const lastWrite = useRef(0)
   const pendingDelete = useRef(false)
+  const failed = useRef(false)
   const [deleting, setDeleting] = useState(false)
   const onSaved = useRef(saved)
   onSaved.current = saved
@@ -54,8 +62,10 @@ export default function Notebook({
   // One writer per open page. A POST must finish before subsequent edits can PUT its ID.
   async function saveSnapshot() {
     if (latest.current === stored.current || pendingDelete.current) return true
-    const snapshot = latest.current
+    failed.current = false
     try {
+      captureBody()
+      const snapshot = latest.current
       const notes = snapshot.notes
       const body = diaryBody(snapshot.body, notes)
       if (!id.current && !body.trim() && !snapshot.title.trim()) {
@@ -95,6 +105,7 @@ export default function Notebook({
       }
       return true
     } catch (error) {
+      failed.current = true
       setStatus('Retry save')
       toast.error((error as Error).message)
       return false
@@ -102,7 +113,8 @@ export default function Notebook({
   }
   function scheduleSave() {
     clearTimeout(timer.current)
-    if (saving.current || pendingDelete.current || firstEdit.current === null) return
+    if (failed.current || saving.current || pendingDelete.current || firstEdit.current === null)
+      return
     const due = Math.max(
       lastWrite.current + minimumSaveInterval,
       Math.min(lastEdit.current + idleDelay, firstEdit.current + longestWait),
@@ -127,11 +139,12 @@ export default function Notebook({
     }
     return true
   }
-  function change(patch: Partial<typeof draft>) {
+  function change(patch: Partial<typeof draft>, read?: () => string) {
     if (pendingDelete.current) return
     latest.current = { ...latest.current, ...patch }
-    setDraft(latest.current)
-    setStatus('Unsaved')
+    if (read) pendingBody.current = read
+    else setDraft(latest.current)
+    if (!failed.current) setStatus('Unsaved')
     lastEdit.current = Date.now()
     firstEdit.current ??= lastEdit.current
     scheduleSave()
@@ -149,16 +162,17 @@ export default function Notebook({
       page.style.removeProperty('--diary-wrap-height')
       return
     }
-    const update = () => wrapDiaryText(page)
-    update()
+    wrapDiaryText(page)
+    // Resizing the paper changes line wrapping. Typing only changes its height.
+    let width = 0
     let frame = 0
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(([size]) => {
+      if (width === size.contentRect.width) return
+      width = size.contentRect.width
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(update)
+      frame = requestAnimationFrame(() => wrapDiaryText(page))
     })
     observer.observe(page)
-    const editor = page.querySelector('.tiptap')
-    if (editor) observer.observe(editor)
     return () => {
       observer.disconnect()
       cancelAnimationFrame(frame)
@@ -166,6 +180,10 @@ export default function Notebook({
   }, [stickyGeometry, hasNotes, mode])
   useLayoutEffect(() => {
     leave.current = async (run) => {
+      if (failed.current) {
+        toast.error('Retry the save before leaving this note.')
+        return
+      }
       if (!pendingDelete.current && (await flush())) run()
     }
     const warn = (event: BeforeUnloadEvent) => {
@@ -224,7 +242,14 @@ export default function Notebook({
           {status}
         </button>
         <StickyPad paper={paper} add={(note) => change({ notes: [...draft.notes, note] })} />
-        <Button variant="ghost" onClick={() => modeTo(mode === 'write' ? 'source' : 'write')}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            captureBody()
+            setDraft(latest.current)
+            modeTo(mode === 'write' ? 'source' : 'write')
+          }}
+        >
           {mode === 'write' ? 'Source' : 'Write'}
         </Button>
         {id.current && (
@@ -292,7 +317,7 @@ export default function Notebook({
             <Rich
               diary
               value={draft.body}
-              change={(body) => change({ body })}
+              defer={(read) => change({}, read)}
               placeholder="Write here, or type / for commands…"
             />
           )}

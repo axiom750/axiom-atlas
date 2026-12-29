@@ -118,7 +118,54 @@ export const tags = (r: Row) =>
     .map((x) => x.trim())
     .filter(Boolean)
 export const endpoint = (owner: boolean) => (owner ? '/library' : '/learn')
+// Share only concurrent reads within this tab. Drop every result on settlement.
+const reads = new Map<
+  string,
+  { controller: AbortController; promise: Promise<unknown>; users: number }
+>()
+function notifyTabs(key: string) {
+  try {
+    localStorage.setItem(key, String(Date.now()))
+  } catch {
+    /* Storage may be disabled. */
+  }
+}
 export async function api<T = void>(
+  path: string,
+  method = 'GET',
+  data?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (document.documentElement.hasAttribute('data-session-locked') && path !== '/auth/me')
+    throw Error('Sign in again to continue.')
+  if (method !== 'GET' || path.startsWith('/auth/')) return request<T>(path, method, data, signal)
+  signal?.throwIfAborted()
+  let read = reads.get(path)
+  if (!read) {
+    const controller = new AbortController()
+    const promise = request<T>(path, method, data, controller.signal).finally(() => {
+      if (reads.get(path)?.controller === controller) reads.delete(path)
+    })
+    read = { controller, promise, users: 0 }
+    reads.set(path, read)
+  }
+  read.users++
+  const active = read
+  return new Promise<T>((resolve, reject) => {
+    function cancel() {
+      if (--active.users === 0) {
+        if (reads.get(path) === active) reads.delete(path)
+        active.controller.abort()
+      }
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', cancel, { once: true })
+    active.promise
+      .then((value) => resolve(value as T), reject)
+      .finally(() => signal?.removeEventListener('abort', cancel))
+  })
+}
+async function request<T>(
   path: string,
   method = 'GET',
   data?: unknown,
@@ -129,6 +176,8 @@ export async function api<T = void>(
     const csrf = await api<{ headerName: string; token: string }>('/auth/csrf')
     headers.set(csrf.headerName, csrf.token)
   }
+  if (method !== 'GET' && document.documentElement.hasAttribute('data-session-locked'))
+    throw Error('Sign in again to continue.')
   const form = data instanceof URLSearchParams
   if (data !== undefined && !form) headers.set('Content-Type', 'application/json')
   const res = await fetch('/api' + path, {
@@ -136,10 +185,15 @@ export async function api<T = void>(
     headers,
     credentials: 'same-origin',
     cache: 'no-store',
-    signal,
+    signal:
+      method === 'GET'
+        ? AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])])
+        : signal,
     body: form ? data : JSON.stringify(data),
   })
   if (res.status === 401 && path !== '/auth/login') {
+    if (!path.startsWith('/learn') && location.pathname.startsWith('/admin'))
+      window.dispatchEvent(new Event('atlas-expired'))
     throw Error('Session expired. Sign in again in another tab, then retry this action.')
   }
   if (res.status === 409)
@@ -154,6 +208,15 @@ export async function api<T = void>(
             ? 'Check the fields and content limits.'
             : 'Request failed (' + res.status + '). Please retry.',
     )
+  if (method !== 'GET') {
+    reads.clear()
+    if (path === '/auth/logout') notifyTabs('atlas.logout')
+    if (path.startsWith('/library') && !path.includes('/bookmark')) {
+      const page = data as { section?: Section; stageOnly?: boolean } | undefined
+      if (method === 'DELETE' || (page?.section === 'directory' && !page.stageOnly))
+        notifyTabs('atlas.public.updated')
+    }
+  }
   if (res.status === 204) return undefined as T
   const payload = await res.json()
   if (path.startsWith('/library'))

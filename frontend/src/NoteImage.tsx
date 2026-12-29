@@ -45,7 +45,6 @@ export function NoteImage({ node, editor, updateAttributes, deleteNode }: NodeVi
     x: number
     y: number
     corner: string
-    next?: Frame
   } | null>(null)
   function adjust(start: ReturnType<typeof bounds>, corner: string, dx: number, dy: number) {
     let { left, top, width, height, limit } = start
@@ -77,11 +76,28 @@ export function NoteImage({ node, editor, updateAttributes, deleteNode }: NodeVi
   function commit(next: Frame) {
     updateAttributes({ title: frameTitle(next, original) })
   }
-  function move(e: PointerEvent<HTMLButtonElement>) {
+  const paint = useRef(0)
+  useLayoutEffect(() => () => cancelAnimationFrame(paint.current), [])
+  function cancel() {
+    cancelAnimationFrame(paint.current)
+    gesture.current = null
+    show(null)
+  }
+  function move(e: PointerEvent<HTMLButtonElement>, finish = false) {
     const drag = gesture.current
     if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return
-    drag.next = adjust(drag.start, drag.corner, e.pageX - drag.x, e.pageY - drag.y)
-    show(drag.next)
+    // Shrinking a tall photo can scroll the page as the paper contracts.
+    // Count only the pointer's travel for resizes, but follow the page when moving.
+    const dx = e.clientX - drag.x
+    const dy = (drag.corner ? e.clientY : e.pageY) - drag.y
+    const next = adjust(drag.start, drag.corner, dx, dy)
+    if (!finish) {
+      cancelAnimationFrame(paint.current)
+      paint.current = requestAnimationFrame(() => show(next))
+      return
+    }
+    cancel()
+    if (dx || dy) commit(next)
   }
   function control(corner = '') {
     const label = corner ? 'Resize image ' + corner : 'Move image'
@@ -96,25 +112,21 @@ export function NoteImage({ node, editor, updateAttributes, deleteNode }: NodeVi
           if (e.button !== 0 || !e.isPrimary) return
           e.preventDefault()
           e.currentTarget.focus({ preventScroll: true })
-          gesture.current = { start: bounds(), x: e.pageX, y: e.pageY, corner }
+          gesture.current = {
+            start: bounds(),
+            x: e.clientX,
+            y: corner ? e.clientY : e.pageY,
+            corner,
+          }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={move}
-        onPointerUp={(e) => {
-          const drag = gesture.current
-          if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return
-          if (drag.next) commit(drag.next)
-          gesture.current = null
-          show(null)
-        }}
-        onLostPointerCapture={() => {
-          gesture.current = null
-          show(null)
-        }}
+        onPointerUp={(e) => move(e, true)}
+        onLostPointerCapture={cancel}
+        onPointerCancel={cancel}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
-            gesture.current = null
-            show(null)
+            cancel()
             return
           }
           if (!e.key.startsWith('Arrow')) return
@@ -158,7 +170,7 @@ export function NoteImage({ node, editor, updateAttributes, deleteNode }: NodeVi
       cancelAnimationFrame(frame)
       queueMicrotask(sync)
     }
-  }, [current?.y, !!current])
+  }, [frame?.y, !!frame])
   return (
     <NodeViewWrapper contentEditable={false}>
       {safeImage(src) && (

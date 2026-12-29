@@ -9,7 +9,7 @@ const marked = new Marked({
   renderer: {
     image: ({ href, text }) =>
       safeImage(href)
-        ? '<img src="' +
+        ? '<img loading="lazy" decoding="async" src="' +
           href +
           '" alt="' +
           text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;') +
@@ -141,6 +141,8 @@ export function Markdown({ body, graph = false }: { body: string; graph?: boolea
       ],
       ALLOWED_ATTR: [
         'alt',
+        'loading',
+        'decoding',
         'src',
         'href',
         'title',

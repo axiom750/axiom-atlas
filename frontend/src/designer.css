@@ -111,7 +111,7 @@
 .design-index > a > small {
   margin-left: auto;
 }
-.design-index > a > .material-symbols-rounded {
+.design-index > a > .atlas-icon {
   color: var(--green);
 }
 .design-sheet.editing {
@@ -159,7 +159,7 @@
   color: var(--green);
   font-weight: 600;
 }
-.part-tools .material-symbols-rounded {
+.part-tools .atlas-icon {
   font-size: 18px;
 }
 .part-form {
@@ -203,7 +203,7 @@
   font-weight: 580;
   border-radius: var(--radius-panel);
 }
-.insert-tools .material-symbols-rounded {
+.insert-tools .atlas-icon {
   font-size: 23px;
   color: var(--green);
 }
@@ -239,7 +239,7 @@
   .insert-dock {
     bottom: 6px;
   }
-  .design-bar button .material-symbols-rounded {
+  .design-bar button .atlas-icon {
     display: none;
   }
   .insert-tools > button {
@@ -278,7 +278,7 @@
   background: var(--paper);
   color: var(--green);
 }
-.design-topics .material-symbols-rounded {
+.design-topics .atlas-icon {
   font-size: 16px;
   color: var(--green);
 }
@@ -434,7 +434,7 @@
   .designer:is([data-dock='Left'], [data-dock='Right'])
     .doc-top
     a
-    span:not(.material-symbols-rounded) {
+    span:not(.atlas-icon) {
     display: none;
   }
   .designer:is([data-dock='Left'], [data-dock='Right']) .doc-tabs {
@@ -505,7 +505,7 @@
   }
 }
 @container (max-width:640px) {
-  .preview-surface .doc-top :is(button span, kbd, a span:not(.material-symbols-rounded)) {
+  .preview-surface .doc-top :is(button span, kbd, a span:not(.atlas-icon)) {
     display: none;
   }
   .preview-surface .doc-view h1 {

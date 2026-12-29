@@ -204,7 +204,7 @@
 .topic-pin[aria-pressed='true'] {
   color: var(--accent);
 }
-.topic-pin .material-symbols-rounded {
+.topic-pin .atlas-icon {
   font-size: 16px;
 }
 @media (hover: none) {
@@ -346,7 +346,7 @@
   padding: 0 11px;
   border-radius: 0;
 }
-.sidebar .material-symbols-rounded {
+.sidebar .atlas-icon {
   font-size: 17px;
 }
 .sidebar .lessons button {
@@ -413,7 +413,7 @@
     min-height: 38px;
   }
 }
-.sidebar .admin .material-symbols-rounded {
+.sidebar .admin .atlas-icon {
   color: var(--green);
 }
 .sidebar .topic-heading {
@@ -634,13 +634,19 @@
 .inline-studio .tile.chosen small {
   color: var(--green);
 }
-.modal:has(.login) .modal-title {
+.overlay:has(+ .sign-in) {
+  background: var(--side);
+}
+.modal.sign-in {
+  box-shadow: 0 8px 30px #0001;
+}
+.sign-in .modal-title {
   font-size: 23px;
   letter-spacing: var(--title-spacing);
   font-weight: 500;
 }
 .login {
-  background: var(--side);
+  background: var(--paper);
 }
 .login input {
   padding-block: 12px;

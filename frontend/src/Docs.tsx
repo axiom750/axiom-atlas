@@ -1,7 +1,7 @@
 import { ReaderTools } from './ReaderTools'
 import { ThemeSwitch } from './Theme'
 import { Loader } from './components/Loader'
-import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent } from 'react'
+import { useEffect, useState, useRef, useLayoutEffect, useEffectEvent, useMemo } from 'react'
 import { Command } from 'cmdk'
 import {
   Search,
@@ -127,7 +127,9 @@ function Finder({
     const timer = setTimeout(
       () =>
         api<Row[]>('/learn?q=' + encodeURIComponent(q.trim()), 'GET', undefined, c.signal)
-          .then(show)
+          .then((data) => {
+            if (!c.signal.aborted) show(data)
+          })
           .catch(() => {
             if (!c.signal.aborted) fail(true)
           }),
@@ -193,7 +195,7 @@ export default function Docs({
   titleField,
   designer,
 }: {
-  designer?: { home: string; go: (href: string) => void }
+  designer?: { home: string; go: (href: string) => void; directory: Row[] }
   draft?: Entry
   children?: React.ReactNode
   titleField?: React.ReactNode
@@ -204,13 +206,14 @@ export default function Docs({
     params: URLSearchParams
     entry?: Entry
   }>(() => ({ params: new URLSearchParams(location.search) }))
-  const [feed, set] = useState<Row[]>([])
+  const [feed, set] = useState<Row[]>(() => designer?.directory.filter((r) => r.published) || [])
+  const [refresh, reload] = useState(0)
   const rows = draft ? [draft, ...feed.filter((r) => r.id !== draft.id)] : feed
   const [status, message] = useState<string | null>(draft ? '' : null)
   const [feedLoaded, markFeedLoaded] = useState(false)
   const [search, find] = useState<string | null>(null)
   const [focus, expand] = useState(false)
-  const [openingGuide, setOpeningGuide] = useState(false)
+  const [openingGuide, setOpeningGuide] = useState('')
   const [browseOpen, browse] = useState(false)
   const [wide, setWide] = useState(() => matchMedia('(min-width: 921px)').matches)
   const [courseRail, setCourseRail] = useState<HTMLDivElement | null>(null)
@@ -227,7 +230,7 @@ export default function Docs({
     return () => viewport.removeEventListener('change', sync)
   }, [])
   useEffect(() => {
-    if (readingBuiltInCourse || feedLoaded) return
+    if (designer || readingBuiltInCourse || feedLoaded) return
     const controller = new AbortController()
     api<Row[]>('/learn', 'GET', undefined, controller.signal)
       .then((data) => {
@@ -240,7 +243,7 @@ export default function Docs({
         if (!controller.signal.aborted) message(e.message)
       })
     return () => controller.abort()
-  }, [readingBuiltInCourse, feedLoaded])
+  }, [readingBuiltInCourse, feedLoaded, refresh, !!designer])
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -264,8 +267,8 @@ export default function Docs({
     }
   }, [])
 
-  const topics = catalog(rows)
-  const groups = groupTopics(topics)
+  const topics = useMemo(() => catalog(rows), [rows])
+  const groups = useMemo(() => groupTopics(topics), [topics])
   function resolve(params: URLSearchParams) {
     const role = draft && placementFor(draft.tags)
     const id = draft ? (role === 'guide' ? draft.id : null) : params.get('entry')
@@ -306,8 +309,33 @@ export default function Docs({
   const subject = courseOrder.find((name) => name === topic?.name)
   const hasCourse = !designer && !draft && !!subject
   const showingCourse = hasCourse && !lesson && tab === 'Course'
+  const restore = useRef<number | null>(null)
   const pending = useRef<AbortController | null>(null)
   const readPages = useRef(new Map<string, Entry>())
+  function resetFeed() {
+    pending.current?.abort()
+    setOpeningGuide('')
+    readPages.current.clear()
+    markFeedLoaded(false)
+    reload((n) => n + 1)
+    if (status) message(null)
+  }
+  useEffect(() => {
+    if (designer || draft) return
+    function invalidate(e: StorageEvent) {
+      if (e.key === 'atlas.public.updated') resetFeed()
+    }
+    window.addEventListener('storage', invalidate)
+    return () => window.removeEventListener('storage', invalidate)
+  }, [!!designer, !!draft, status])
+  useLayoutEffect(() => {
+    if (!openingGuide) return
+    const links = Array.from(
+      document.querySelectorAll<HTMLAnchorElement>('.public-docs a[href]'),
+    ).filter((a) => a.href === openingGuide)
+    links.forEach((a) => a.setAttribute('aria-busy', 'true'))
+    return () => links.forEach((a) => a.removeAttribute('aria-busy'))
+  }, [openingGuide])
   async function visit(href: string, push = true) {
     pending.current?.abort()
     const controller = new AbortController()
@@ -315,7 +343,7 @@ export default function Docs({
     const target = new URL(href, location.origin)
     const row = resolve(target.searchParams).current
     const cached = row && readPages.current.get(row.id)
-    setOpeningGuide(!!row && cached?.updated_at !== row.updated_at)
+    setOpeningGuide(row && cached?.updated_at !== row.updated_at ? target.href : '')
     try {
       const entry = row
         ? cached?.updated_at === row.updated_at
@@ -335,20 +363,30 @@ export default function Docs({
           if (first) readPages.current.delete(first)
         }
       }
-      if (push) history.pushState(null, '', href)
+      if (push) {
+        history.replaceState({ ...history.state, scrollY: window.scrollY }, '')
+        history.pushState(null, '', href)
+      }
+      restore.current = push ? 0 : (history.state?.scrollY ?? 0)
       browse(false)
       showPage({ params: target.searchParams, entry })
     } catch {
       if (controller.signal.aborted) return
-      if (push) toast.error('Could not open this guide. Try again in a moment.')
+      if (push)
+        toast.error('Could not open this guide.', {
+          action: { label: 'Retry', onClick: () => void visit(href) },
+        })
       else showPage({ params: target.searchParams })
     } finally {
-      if (pending.current === controller) setOpeningGuide(false)
+      if (pending.current === controller) setOpeningGuide('')
     }
   }
   const back = useEffectEvent(() => {
     if (new URLSearchParams(location.search).toString() !== params.toString()) {
       void visit(location.href, false)
+    } else {
+      pending.current?.abort()
+      setOpeningGuide('')
     }
   })
   useEffect(() => {
@@ -361,7 +399,11 @@ export default function Docs({
     }
   }, [!!designer, !!draft])
   useLayoutEffect(() => {
-    if (!designer && !draft && !location.hash) window.scrollTo(0, 0)
+    if (designer || draft || location.hash || restore.current === null) return
+    window.scrollTo(0, restore.current)
+    restore.current = null
+    if (document.activeElement === document.body)
+      document.getElementById('doc-content')?.focus({ preventScroll: true })
   }, [params])
   useEffect(() => {
     document.title = (lesson?.title || topic?.name || 'Documentation') + ' · AxiomAtlas'
@@ -394,7 +436,11 @@ export default function Docs({
         if (designer) {
           if (!link.hasAttribute('aria-current')) designer.go(href)
         } else if (link.href !== location.href) void visit(href)
-        else browse(false)
+        else {
+          pending.current?.abort()
+          setOpeningGuide('')
+          browse(false)
+        }
       }}
     >
       <a className="doc-skip" href="#doc-content">
@@ -429,6 +475,13 @@ export default function Docs({
           </div>
         )}
       </header>
+      {status && (
+        <div className="doc-wrap doc-load-error">
+          <button type="button" onClick={resetFeed}>
+            Retry loading published guides
+          </button>
+        </div>
+      )}
       {!id && !name ? (
         <main id="doc-content" className="doc-main" tabIndex={-1}>
           <div className="doc-hero">
@@ -497,7 +550,9 @@ export default function Docs({
           </div>
         </main>
       ) : status === null && !topic ? (
-        <Loader />
+        <main id="doc-content" className="doc-reserved">
+          <Loader />
+        </main>
       ) : !topic ? (
         <div className="doc-wrap doc-home">
           <h2>{status || 'Page unavailable'}</h2>
@@ -623,9 +678,13 @@ export default function Docs({
                     children
                   ) : (
                     <Lesson
-                      key={current.id}
+                      key={current.id + ':' + current.updated_at}
                       row={current}
-                      initial={entry?.id === current.id ? entry : undefined}
+                      initial={
+                        entry?.id === current.id && entry.updated_at === current.updated_at
+                          ? entry
+                          : undefined
+                      }
                       outline={outline}
                     />
                   )}

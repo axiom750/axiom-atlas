@@ -111,14 +111,17 @@ function insert(editor: Editor, m: Menu, name: string) {
 export default function Rich({
   value,
   change,
+  defer,
   placeholder,
   diary = false,
 }: {
   value: string
-  change: (s: string) => void
   placeholder?: string
   diary?: boolean
-}) {
+} & (
+  | { change: (s: string) => void; defer?: never }
+  | { defer: (read: () => string) => void; change?: never }
+)) {
   const [menu, set] = useState<Menu | null>(null)
   const current = useRef<Menu | null>(null)
   function update(next: Menu | null) {
@@ -167,7 +170,8 @@ export default function Rich({
     content: value,
     contentType: 'markdown',
     onUpdate: ({ editor }) => {
-      change(editor.getMarkdown())
+      if (defer) defer(() => editor.getMarkdown())
+      else change(editor.getMarkdown())
       update(slash(editor))
     },
     onSelectionUpdate: ({ editor }) => update(slash(editor)),

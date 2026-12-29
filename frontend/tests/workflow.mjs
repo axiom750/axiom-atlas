@@ -1,65 +1,7 @@
-import { chromium, expect } from '@playwright/test'
-import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
-import { readdirSync } from 'node:fs'
-import { createServer } from 'vite'
+import { expect } from '@playwright/test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createServer as netServer } from 'node:net'
-const free = () =>
-  new Promise((resolve) => {
-    const sock = netServer().listen(0, '127.0.0.1', () => {
-      const port = sock.address().port
-      sock.close(() => resolve(port))
-    })
-  })
-const port = await free(),
-  web = await free()
-const jar = readdirSync('../backend/build/libs').find(
-  (f) => f.endsWith('.jar') && !f.endsWith('-plain.jar'),
-)
-const secret = randomUUID()
-const backend = spawn(
-  'java',
-  [
-    '-jar',
-    '../backend/build/libs/' + jar,
-    '--spring.profiles.active=local',
-    '--server.port=' + port,
-    '--spring.datasource.url=jdbc:h2:mem:browser;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE',
-  ],
-  {
-    windowsHide: true,
-    stdio: 'ignore',
-    env: {
-      ...process.env,
-      ADMIN_USERNAME: 'test-editor',
-      ADMIN_PASSWORD: secret,
-    },
-  },
-)
-let browser, vite
-try {
-  const target = 'http://127.0.0.1:' + port
-  for (let i = 0; i < 90; i++) {
-    if (backend.exitCode !== null) throw Error('Test backend exited')
-    if (
-      await fetch(target + '/api/auth/me')
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break
-    await wait(500)
-  }
-  vite = await createServer({
-    server: { port: web, proxy: { '/api': { target, changeOrigin: true } } },
-    logLevel: 'error',
-  })
-  await vite.listen()
-  browser = await chromium.launch({
-    channel: process.env.BROWSER_CHANNEL || 'chrome',
-    headless: true,
-  })
-  const base = 'http://127.0.0.1:' + web
+import { runLocal } from './local.mjs'
+await runLocal(async ({ browser, base, secret }) => {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 970 },
     permissions: ['clipboard-read', 'clipboard-write'],
@@ -236,6 +178,10 @@ try {
   await p.getByRole('option', { name: /Run your first HTTP endpoint/ }).click()
   await title('Run your first HTTP endpoint')
   const courseCheck = await ctx.newPage()
+  const courseRequests = []
+  courseCheck.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith('/api/')) courseRequests.push(r.method())
+  })
   await courseCheck.route('**/api/learn', (route) => route.abort())
   for (const [topic, heading] of [
     ['Java', 'Run your first Java program'],
@@ -274,7 +220,58 @@ try {
   await expect(
     courseCheck.getByRole('heading', { name: 'Build an image for your Boot API' }),
   ).toBeVisible()
+  expect(courseRequests).toEqual([])
   await courseCheck.close()
+
+  // Keep A visible during a slow B, then open C and release B last.
+  // Playwright's simulated clock affects the entire browser context.
+  const race = await browser.newPage()
+  const initialTime = new Date('2026-12-01T12:00:00Z')
+  await race.clock.install({ time: initialTime })
+  await race.goto(base)
+  const recent = race.locator('.recent-docs a')
+  await recent.first().waitFor()
+  const slowPath = await recent.first().getAttribute('href')
+  const fastPath = await recent.nth(1).getAttribute('href')
+  let release
+  const hold = new Promise((resolve) => {
+    release = resolve
+  })
+  await race.route(
+    '**/api/learn/*',
+    async (route) => {
+      await hold
+      await route.continue().catch(() => {})
+    },
+    { times: 1 },
+  )
+  await race.clock.pauseAt(new Date(initialTime.getTime() + 60_000))
+  await recent.first().evaluate((a) => a.click())
+  await expect(recent.first()).toHaveAttribute('aria-busy', 'true')
+  await race.clock.runFor(159)
+  await expect(race.locator('.doc-opening .atlas-loader')).toHaveCount(0)
+  await race.clock.runFor(1)
+  await expect(race.locator('.doc-hero')).toBeVisible()
+  await expect(race.locator('.doc-opening .atlas-loader')).toBeVisible()
+  await race.clock.runFor(3840)
+  await expect(race.locator('.doc-opening .loading-message')).toBeVisible()
+  await race.clock.resume()
+  await recent.nth(1).click()
+  await race.waitForURL(base + fastPath)
+  release()
+  await expect(race.locator('.doc-opening')).toHaveCount(0)
+  await race.goBack()
+  await expect(recent.first()).toBeVisible()
+  await race.route('**/api/learn/*', (route) => route.abort(), { times: 1 })
+  await recent.first().click()
+  await expect(race.locator('.doc-hero')).toBeVisible()
+  await race.getByRole('button', { name: 'Retry', exact: true }).click()
+  await race.waitForURL(base + slowPath)
+  await race.goBack()
+  await expect(recent.first()).toBeVisible()
+  await race.goForward()
+  await expect(race.locator('article')).toBeVisible()
+  await race.close()
   console.log('Reader, copy, topic digest, focus and mobile passed')
   expect(publicRequests.every((path) => path.startsWith('/api/learn'))).toBe(true)
   let releaseSession
@@ -316,12 +313,28 @@ try {
   await p.setViewportSize({ width: 1440, height: 970 })
   releaseSession()
   await p.getByLabel('Username').waitFor()
+  await expect(p.locator('.sign-in')).toHaveCSS('opacity', '1')
   await p.screenshot({ path: 'test-results/login.png' })
   await p.getByLabel('Username').fill('test-editor')
   await expect(loader).toHaveCount(0)
   await p.getByLabel('Password').fill(secret)
   await click('Sign in')
   await title('Reading commit history')
+  const digestPage = await ctx.newPage()
+  const calls = []
+  digestPage.on('request', (r) => {
+    const u = new URL(r.url())
+    if (u.pathname.startsWith('/api/')) calls.push(u.pathname + u.search)
+  })
+  await digestPage.goto(base + '/admin?digest=e')
+  await digestPage.locator('.digest section button').first().waitFor()
+  await digestPage.waitForLoadState('networkidle')
+  expect(calls.filter((path) => path.includes('?q='))).toEqual(['/api/library?q=e'])
+  expect(calls.filter((path) => path.startsWith('/api/library/'))).toHaveLength(3)
+  expect(calls).toHaveLength(6)
+  await digestPage.getByRole('button', { name: 'Show preview', exact: true }).first().click()
+  await expect.poll(() => calls.length).toBe(7)
+  await digestPage.close()
   await click('Study desk')
   await title('Study desk')
   await expect(p.locator('.desk-grid')).toContainText('Reading commit history')
@@ -600,6 +613,31 @@ try {
   await expect(p.locator('.sync')).toHaveText('Saved')
   expect(diaryWrites).toHaveLength(2)
   p.off('request', trackDiaryWrites)
+  await p.keyboard.type(' Keep this draft.')
+  await btn('Source').click()
+  await expect(p.getByLabel('Markdown source')).toHaveValue(/Keep this draft/)
+  await btn('Write').click()
+  const failWrite = async (status) => {
+    await p.route('**/api/library/*', (route) => route.fulfill({ status }), { times: 1 })
+    await p.keyboard.press('Control+s')
+    await expect(p.locator('.sync')).toHaveText('Retry save')
+  }
+  await failWrite(409)
+  await expect(p.locator('.notebook .tiptap')).toContainText('Keep this draft')
+  await click('Directory')
+  await expect(p.locator('.notebook .tiptap')).toContainText('Keep this draft')
+  await ctx.setOffline(true)
+  await btn('Retry save').click()
+  await expect(p.locator('.sync')).toHaveText('Retry save')
+  await ctx.setOffline(false)
+  await failWrite(401)
+  await expect(p.locator('.notebook')).toBeHidden()
+  await btn('Resume workspace').click()
+  await expect(p.locator('.notebook .tiptap')).toContainText('Keep this draft')
+  await btn('Retry save').click()
+  await expect(p.locator('.sync')).toHaveText('Saved')
+  await p.reload()
+  await expect(p.locator('.notebook .tiptap')).toContainText('Keep this draft')
   for (const color of ['lemon', 'mint', 'rose', 'sky'])
     await expect(btn('Drag ' + color + ' sticky onto the page')).toBeVisible()
   const pad = btn('Drag rose sticky onto the page')
@@ -659,6 +697,7 @@ try {
   await moveControl('Resize image se', -72, -50)
   const smaller = await photoBox()
   expect(smaller[2]).toBeLessThan(dragged[2] - 60)
+  expect(Math.abs(smaller[2] - (dragged[2] - 72))).toBeLessThanOrEqual(1)
   expect(Math.abs(smaller[2] / smaller[3] - dragged[2] / dragged[3])).toBeLessThan(0.01)
   await btn('Move image').press('ArrowDown')
   const placed = await photoBox()
@@ -895,7 +934,13 @@ try {
   await docs.reload()
   await expect(docs.locator('article pre')).toContainText('GreetingController')
   await docs.close()
+  const signedInTab = await ctx.newPage()
+  await signedInTab.goto(base + '/admin?entry=doc-0')
+  await expect(signedInTab.locator('article.library-article')).toBeVisible()
   await Promise.all([p.waitForURL(base + '/'), click('Sign out')])
+  await expect(signedInTab.locator('.session-lock')).toBeVisible()
+  await expect(signedInTab.locator('article.library-article')).toBeHidden()
+  await signedInTab.close()
   await p.goto(publicUrl)
   await title('Published example')
   await sameRow('article .half')
@@ -903,8 +948,4 @@ try {
   await expect(p.locator('article pre')).toHaveText('echo hello')
   expect(errors).toEqual([])
   console.log('Layout draft, preview, publish, creation and anonymous read passed')
-} finally {
-  backend.kill()
-  await browser?.close()
-  await vite?.close()
-}
+})

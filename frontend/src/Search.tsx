@@ -9,10 +9,7 @@ import { Modal } from './components/ui'
 import { Code } from './Reading'
 
 const lower = (s: string) => s.toLocaleLowerCase()
-const concepts = (r: Row, entry?: Entry) => [
-  ...tags(r),
-  ...Array.from((entry?.body || '').matchAll(/\[\[([^\]\n]+)\]\]/g), (m) => m[1]),
-]
+const concepts = (row: Row) => tags(row)
 const unique = (xs: string[]) => Array.from(new Set(xs)).sort()
 function Hit({ text, q }: { text: string; q: string }) {
   const start = lower(text).indexOf(lower(q))
@@ -25,64 +22,31 @@ function Hit({ text, q }: { text: string; q: string }) {
     </>
   )
 }
-function excerpt(body: string, q: string) {
-  const start = lower(body).indexOf(lower(q))
-  return start < 0 ? '' : (start > 36 ? '…' : '') + body.slice(Math.max(0, start - 36), start + 90)
-}
-export function useIndex(rows: Row[], owner: boolean, term: string | null) {
-  const [index, set] = useState<Record<string, Entry>>({})
-  useEffect(() => {
-    set({})
-    if (!term) return
-    const ctrl = new AbortController(),
-      queue: Row[] = []
-    async function load() {
-      while (queue.length && !ctrl.signal.aborted) {
-        const r = queue.shift()!
-        try {
-          const entry = await api<Entry>(
-            endpoint(owner) + '/' + r.id,
-            'GET',
-            undefined,
-            ctrl.signal,
-          )
-          if (!ctrl.signal.aborted) set((old) => ({ ...old, [r.id]: entry }))
-        } catch {
-          if (ctrl.signal.aborted) return
-        }
-      }
-    }
-    api<Row[]>(endpoint(owner) + '?q=' + encodeURIComponent(term), 'GET', undefined, ctrl.signal)
-      .then((matches) => {
-        queue.push(...matches)
-        void load()
-        void load()
-      })
-      .catch(() => {
-        /* Digest shows search errors. */
-      })
-    return () => ctrl.abort()
-  }, [rows, owner, term])
-  return index
-}
-type Props = { rows: Row[]; owner: boolean; index: Record<string, Entry> }
-function useQuery(q: string, owner: boolean) {
+type Props = { rows: Row[]; owner: boolean }
+function useQuery(q: string, owner: boolean, rows: Row[]) {
+  const [loading, load] = useState(false)
   const [remote, set] = useState<Row[]>([]),
     [error, E] = useState(false)
   useEffect(() => {
     const ctrl = new AbortController()
     set([])
     E(false)
+    load(!!q)
     if (!q) return
     const timer = setTimeout(
       () =>
         api<Row[]>(endpoint(owner) + '?q=' + encodeURIComponent(q), 'GET', undefined, ctrl.signal)
-          .then(set)
+          .then((matches) => {
+            if (!ctrl.signal.aborted) set(matches)
+          })
           .catch(() => {
             if (!ctrl.signal.aborted) {
               E(true)
               toast.error('Search failed. Try again.')
             }
+          })
+          .finally(() => {
+            if (!ctrl.signal.aborted) load(false)
           }),
       150,
     )
@@ -90,13 +54,12 @@ function useQuery(q: string, owner: boolean) {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [q, owner])
-  return { remote, error }
+  }, [q, owner, rows])
+  return { remote, error, loading }
 }
 export function Palette({
   rows,
   owner,
-  index,
   close,
   chooseTemplate,
 }: { close: () => void; chooseTemplate: (layout: Layout) => void } & Props) {
@@ -113,10 +76,11 @@ export function Palette({
   }, [owner])
   const [query, set] = useState('')
   const q = query.trim(),
-    { remote, error } = useQuery(q, owner)
+    { remote, error } = useQuery(q, owner, rows)
+  const remoteIds = new Set(remote.map((r) => r.id))
   const matches = (name: string) => lower(name).includes(lower(q))
   const topics = unique(rows.map((r) => r.topic)).filter(matches)
-  const ideas = unique(rows.flatMap((r) => concepts(r, index[r.id]))).filter(matches)
+  const ideas = unique(rows.flatMap((r) => concepts(r))).filter(matches)
   if (q && remote.length && !ideas.includes(q) && !topics.includes(q)) ideas.unshift(q)
   const hits = rows.filter(
     (r) =>
@@ -128,9 +92,8 @@ export function Palette({
           r.diary?.date,
           r.bookmarked ? 'bookmarked' : '',
           r.has_draft || (!r.published && r.section === 'directory') ? 'draft' : '',
-          index[r.id]?.body,
         ].join(' '),
-      ) || remote.some((v) => v.id === r.id),
+      ) || remoteIds.has(r.id),
   )
   return (
     <Modal title="Search knowledge" close={close} kind="palette">
@@ -194,12 +157,7 @@ export function Palette({
                         <span>
                           <Hit text={r.title} q={q} />
                           <small>
-                            <Hit
-                              text={
-                                (q && excerpt(cleanText(index[r.id]?.body || ''), q)) || r.topic
-                              }
-                              q={q}
-                            />
+                            <Hit text={r.topic} q={q} />
                           </small>
                         </span>
                         <div className="visibility">
@@ -245,19 +203,26 @@ export function Palette({
     </Modal>
   )
 }
-export function Digest({ term, rows, index, owner }: Props & { term: string }) {
-  const { remote, error } = useQuery(term, owner)
+export function Digest({ term, rows }: { rows: Row[]; term: string }) {
+  const { remote, error, loading } = useQuery(term, true, rows)
+  const remoteIds = new Set(remote.map((r) => r.id))
   const related = rows.filter(
     (r) =>
-      remote.some((v) => v.id === r.id) ||
-      [r.topic, r.title, ...concepts(r, index[r.id])].some((x) => lower(x) === lower(term)),
+      remoteIds.has(r.id) ||
+      [r.topic, r.title, ...concepts(r)].some((x) => lower(x) === lower(term)),
   )
+  const [limit, setLimit] = useState(3)
+  const shown = new Set(related.slice(0, limit).map((r) => r.id))
   return (
     <div className="digest">
       <small>Knowledge digest</small>
       <h1>{term}</h1>
 
-      {!related.length && <p>No related pages found.</p>}
+      {error ? (
+        <p role="alert">Search unavailable. Showing local matches.</p>
+      ) : (
+        !related.length && <p role="status">{loading ? 'Searching…' : 'No related pages found.'}</p>
+      )}
       {sections.map((s) => {
         const group = related.filter((r) => r.section === s)
         return (
@@ -265,28 +230,13 @@ export function Digest({ term, rows, index, owner }: Props & { term: string }) {
             <section key={s}>
               <h2>{names[s]}</h2>
               {group.map((r) => {
-                const body = cleanText(index[r.id]?.body || '')
-                const snippets = Array.from(body.matchAll(/\x60{3}([^\n]*)\n([\s\S]*?)\x60{3}/g))
-                const detail = index[r.id]
-                const commands = JSON.parse(detail?.content_json || '{}')
                 return (
                   <div key={r.id}>
                     <button onClick={() => route(s, r.id)}>
                       {r.bookmarked ? <Bookmark /> : <FileText />}
                       {r.title}
                     </button>
-                    <p>{body.split('\n')[0].slice(0, 180)}</p>
-                    {snippets.map(([_, lang, code], i) => (
-                      <Code key={i} text={code.trimEnd()} language={lang} />
-                    ))}
-                    {JSON.parse(detail?.layout_json || '[]')
-                      .filter((b: { type: string }) => b.type === 'code')
-                      .map(
-                        (b: { id: string; label: string }) =>
-                          commands[b.id] && (
-                            <Code key={b.id} text={commands[b.id]} language={b.label} />
-                          ),
-                      )}
+                    <Details key={r.updated_at} row={r} visible={shown.has(r.id)} />
                   </div>
                 )
               })}
@@ -294,6 +244,54 @@ export function Digest({ term, rows, index, owner }: Props & { term: string }) {
           )
         )
       })}
+      {limit < related.length && (
+        <button onClick={() => setLimit((n) => n + 5)}>Show more previews</button>
+      )}
     </div>
+  )
+}
+
+// Keep full bodies (including embedded images) out of the search result list until requested.
+function Details({ row, visible }: { row: Row; visible: boolean }) {
+  const [detail, set] = useState<Entry>()
+  const [requested, request] = useState(0)
+  const [error, fail] = useState(false)
+  const active = visible || requested > 0
+  useEffect(() => {
+    if (!active) return
+    const ctrl = new AbortController()
+    fail(false)
+    api<Entry>('/library/' + encodeURIComponent(row.id), 'GET', undefined, ctrl.signal)
+      .then((entry) => {
+        if (!ctrl.signal.aborted) set(entry)
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) fail(true)
+      })
+    return () => ctrl.abort()
+  }, [row.id, active, requested])
+  if (!active || error)
+    return (
+      <button onClick={() => request((n) => n + 1)}>
+        {error ? 'Retry preview' : 'Show preview'}
+      </button>
+    )
+  if (!detail) return null
+  const body = cleanText(detail.body || '')
+  const snippets = Array.from(body.matchAll(/\x60{3}([^\n]*)\n([\s\S]*?)\x60{3}/g))
+  const commands = JSON.parse(detail.content_json || '{}')
+  return (
+    <>
+      <p>{body.split('\n')[0].slice(0, 180)}</p>
+      {snippets.map(([_, lang, code], i) => (
+        <Code key={i} text={code.trimEnd()} language={lang} />
+      ))}
+      {JSON.parse(detail.layout_json || '[]')
+        .filter((b: { type: string }) => b.type === 'code')
+        .map(
+          (b: { id: string; label: string }) =>
+            commands[b.id] && <Code key={b.id} text={commands[b.id]} language={b.label} />,
+        )}
+    </>
   )
 }

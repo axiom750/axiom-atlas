@@ -1,3 +1,4 @@
+import { Icon } from './Canvas'
 import { CalendarDays, GripHorizontal, Trash2, Check } from 'lucide-react'
 import { dateLabel, type Sticky } from './api'
 import { createPortal } from 'react-dom'
@@ -159,7 +160,13 @@ export function Stickies({
   const sizing = useRef<{ box: Bounds; startX: number; startY: number } | null>(null)
   const { ask, dialog } = useDecision()
   const layer = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
+  const drag = useRef<{
+    id: string
+    dx: number
+    dy: number
+    travel: number
+    bottom: number
+  } | null>(null)
   const [front, raise] = useState('')
   const [preview, showPreview] = useState<{ id: string; patch: Partial<Sticky> } | null>(null)
   const pending = useRef<typeof preview>(null)
@@ -222,23 +229,19 @@ export function Stickies({
                 const width = e.currentTarget.parentElement!.offsetWidth
                 drag.current = {
                   id: n.id,
-                  dx: e.clientX - parent.left - x * (parent.width - width),
-                  dy: e.clientY - parent.top - y,
+                  dx: e.pageX - x * (parent.width - width),
+                  dy: e.pageY - y,
+                  travel: Math.max(1, parent.width - width),
+                  bottom: parent.height - 36,
                 }
                 e.currentTarget.setPointerCapture(e.pointerId)
               }}
               onPointerMove={(e) => {
                 const d = drag.current
                 if (!d || d.id !== n.id || !e.currentTarget.hasPointerCapture(e.pointerId)) return
-                const parent = layer.current!.getBoundingClientRect()
-                const width = e.currentTarget.parentElement!.offsetWidth
                 previewChange(n.id, {
-                  x: clamp(
-                    (e.clientX - parent.left - d.dx) / Math.max(1, parent.width - width),
-                    0,
-                    1,
-                  ),
-                  y: Math.round(clamp(e.clientY - parent.top - d.dy, 0, parent.height - 36)),
+                  x: clamp((e.pageX - d.dx) / d.travel, 0, 1),
+                  y: Math.round(clamp(e.pageY - d.dy, 0, d.bottom)),
                 })
               }}
               onPointerUp={() => finishGesture(true)}
@@ -304,7 +307,7 @@ export function Stickies({
                   ])
                 }
               >
-                <span className="material-symbols-rounded">content_copy</span>
+                <Icon name="content_copy" />
               </button>
               <button
                 aria-label="Bring sticky to front"
@@ -314,7 +317,7 @@ export function Stickies({
                   raise(n.id)
                 }}
               >
-                <span className="material-symbols-rounded">flip_to_front</span>
+                <Icon name="flip_to_front" />
               </button>
               {colors.map((c) => (
                 <button
